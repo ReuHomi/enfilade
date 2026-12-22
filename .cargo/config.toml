@@ -1,0 +1,4 @@
+# The build script of core-math uses the CPU of the build machine if this is not set; the program could then
+# fail on another machine. A compiler for another architecture does not know this value and ignores it.
+[env]
+TARGET_CPU = "x86-64"

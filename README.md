@@ -7,14 +7,17 @@ This is a port of [spacedepth](https://github.com/ReuHomi/spacedepth), which is 
 ([docs/PORT.md](docs/PORT.md)). **The proofs of the original do not cover this code;** it is checked by tests.
 
 ```sh
-cargo build --release        # needs Rust 1.85 and a C compiler (for core-math)
+cargo build --release        # needs Rust 1.88 and a C compiler (for core-math)
 target/release/spacedepth_cli plan examples/floor.dxf 0.25 10 6 cells.csv --geojson cells.geojson
 target/release/spacedepth_cli axial examples/floor.dxf 10 6 lines.csv --fewest --geojson lines.geojson
-python3 tests/run.py         # the tests
+cargo test --release         # the tests of the library
+python3 tests/run.py         # the tests of the program, from input file to output file
 ```
 
 The commands, options and columns are those of the [original](https://github.com/ReuHomi/spacedepth#what-it-does). [docs/SPEC.md](docs/SPEC.md) defines each measure
-and gives its source.
+and gives its source. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) shows the parts of the code and how to extend them.
+
+It uses all processor cores; the result does not depend on their number.
 
 ## License
 

@@ -43,7 +43,7 @@ Rules:
 - Self-loops (`a = b`) and duplicate edges are permitted, and add nothing. The edges are a set, and `N_i` does not hold `v_i`
   (Turner et al. 2001, p. 109). Before v0.5.1 they changed the local measures (note 16).
 
-A converter script (`tools/`) changes the depthmapX connection export into this format.
+A converter script (`tools/` in the original repository) changes the depthmapX connection export into this format.
 
 ## 4. Measures
 
@@ -347,4 +347,4 @@ Status of the formulas:
 
 - All formulas in section 4 are checked against the two primary sources (2026-12-19).
 - The TU/e copy of Teklenburg et al. (1993) does not contain pages 354–355. These pages define the integration score `I` (equation 14), which depthmapX shows as "Visual Integration [Tekl]". Thus `I` is not in spacedepth.
-- Test result (2026-12-19): the Python reference (`reference/spacedepth_ref.py`) agrees with depthmapX 0.10.0 on `testdata/gallery.dxf` (grid 0.04, no links, 4332 vertices). Node count: equal. Mean depth and Integration [HH]: maximum relative error 7e-8. depthmapX stores these values as 32-bit floats.
+- Test result (2026-12-19): the Python reference (`reference/spacedepth_ref.py` in the original repository) agrees with depthmapX 0.10.0 on `testdata/gallery.dxf` (grid 0.04, no links, 4332 vertices). Node count: equal. Mean depth and Integration [HH]: maximum relative error 7e-8. depthmapX stores these values as 32-bit floats.
