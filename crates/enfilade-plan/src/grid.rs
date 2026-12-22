@@ -94,7 +94,7 @@ impl Grid {
     /// centre; if a wall is between them, the nearest centre that the seed sees among the cells around it
     /// (of two that are equally near, the one with the lower number). None if the seed is outside the grid
     /// or sees none of them.
-    fn start_cell(&self, sight: &Sight, seed: Point) -> Option<usize> {
+    pub(crate) fn start_cell(&self, sight: &Sight, seed: Point) -> Option<usize> {
         let nearest = self.cell_at(seed)?;
         if sight.sees(seed, self.centre(nearest)?) {
             return Some(nearest);
@@ -111,20 +111,28 @@ impl Grid {
     /// behind a wall. Returns the filled cells in increasing order, or None if there is no cell to start
     /// from.
     pub fn flood_fill(&self, sight: &Sight, seed: Point) -> Option<Vec<usize>> {
-        let start = self.start_cell(sight, seed)?;
         let mut filled = vec![false; self.cell_count()];
-        filled[start] = true;
-        let mut stack = vec![start];
-        while let Some(k) = stack.pop() {
-            let from = self.centre(k)?;
+        self.fill_from(sight, self.start_cell(sight, seed)?, &mut filled);
+        Some((0..filled.len()).filter(|&k| filled[k]).collect())
+    }
+
+    /// Fills on from the centre of cell `start`. Returns the cells that were not filled before.
+    pub(crate) fn fill_from(&self, sight: &Sight, start: usize, filled: &mut [bool]) -> Vec<usize> {
+        if std::mem::replace(&mut filled[start], true) {
+            return Vec::new();
+        }
+        let mut added = vec![start];
+        let mut done = 0;
+        while let Some(&k) = added.get(done) {
+            done += 1;
             for next in self.cells_beside(k) {
-                if !filled[next] && sight.sees(from, self.centre(next)?) {
+                if !filled[next] && self.centre(k).zip(self.centre(next)).is_some_and(|(p, q)| sight.sees(p, q)) {
                     filled[next] = true;
-                    stack.push(next);
+                    added.push(next);
                 }
             }
         }
-        Some((0..filled.len()).filter(|&k| filled[k]).collect())
+        added
     }
 }
 

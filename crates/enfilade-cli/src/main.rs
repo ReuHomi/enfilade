@@ -1,8 +1,8 @@
 //! Space syntax measures from a list of edges, a floor plan or an axial map. `args::USAGE` and the README
 //! give the commands; docs/SPEC.md defines the measures.
 //!
-//! Exit status (requirement N5): 0 for success, 2 for bad input, 1 for other errors.
-//! A failed run writes no output file and leaves an old one as it was (requirement N4): the output
+//! Exit status: 0 for success, 2 for bad input, 1 for other errors.
+//! A failed run writes no output file and leaves an old one as it was: the output
 //! goes to a temporary file first, which is renamed only when it is complete.
 
 mod args;
@@ -12,7 +12,7 @@ use args::{AxialArgs, Command, LevelArgs, MapArgs, PlanArgs};
 use enfilade::{Graph, VertexMeasures, choice, merge, normalised_choice};
 use enfilade_level::{Level, LevelFile, LinkedPoints};
 use enfilade_plan::{
-    AllLines, AxialMap, Drawing, Point, VgaError, VisibilityMap, angular, format_nano, format_scaled, metric, parse_nano, read_dxf, squared_length,
+    AllLines, AxialMap, Drawing, Point, VisibilityMap, angular, format_nano, format_scaled, metric, parse_nano, read_dxf, squared_length,
 };
 use std::fs;
 use std::process::ExitCode;
@@ -77,7 +77,8 @@ fn run_edges(input: &str, output: &str, sources: Option<Vec<usize>>) -> Result<(
 /// Visibility graph analysis of a plan.
 fn run_plan(args: &PlanArgs) -> Result<(), Failure> {
     let drawing = read_drawing(&args.input)?;
-    let map = VisibilityMap::of_walls(&drawing.walls, args.spacing, args.seed).map_err(bad_input)?;
+    let links = read_links(&args.map.merge)?;
+    let map = VisibilityMap::of_walls(&drawing.walls, args.spacing, args.seed, &links).map_err(bad_input)?;
     measure_map(&map, &args.map, false)
 }
 
@@ -108,7 +109,7 @@ fn run_links(level: &LinkedPoints, args: &LevelArgs) -> Result<(), Failure> {
     let space = Space {
         sight: &level.sight,
         movement: Some(&level.movement),
-        merged: Vec::new(),
+        merged: &[],
         ground: &ground,
         paths: &level.movement,
         squared_length: &|u, v| points[u].squared_length(points[v]),
@@ -119,18 +120,7 @@ fn run_links(level: &LinkedPoints, args: &LevelArgs) -> Result<(), Failure> {
 
 /// A level in 2D, whose graphs are worked out here.
 fn run_tiles_and_lines(level: &Level, args: &LevelArgs) -> Result<(), Failure> {
-    let seed = args.seed.or(level.seed).ok_or_else(|| bad_input("the level file has no seed: give one with --seed X Y"))?;
-    if level.tile_at(seed).movement {
-        return Err(bad_input("the seed is in a tile that blocks movement, or outside the tiles"));
-    }
-    let grid = level.grid().ok_or_else(|| bad_input("the level may have at most 65536 × 65536 points"))?;
-    let map = VisibilityMap::new(&level.barriers, grid, seed).map_err(|error| {
-        bad_input(if error == VgaError::BadSeed {
-            "the seed is outside the level, or it is on a barrier or has no point near it".to_string()
-        } else {
-            error.to_string()
-        })
-    })?;
+    let map = level.map(args.seed, &read_links(&args.map.merge)?).map_err(bad_input)?;
     measure_map(&map, &args.map, true)
 }
 
@@ -139,16 +129,15 @@ fn measure_map(map: &VisibilityMap, args: &MapArgs, both: bool) -> Result<(), Fa
     if map.leaves_plan() {
         note("the filled space goes out of the plan, through a gap in the walls or from a seed point outside them");
     }
-    let mut links = Vec::new();
-    for file in &args.merge {
-        links.extend(read_links(file, map)?);
+    if map.points_through_links > 0 {
+        note(&format!("{} points are in spaces that only merge links join to the space of the seed", map.points_through_links));
     }
     let mut table = Table::new(map.points.len());
     table.add(["x", "y", "index"], |v| [format_nano(map.points[v].x()), format_nano(map.points[v].y()), v.to_string()]);
     let space = Space {
         sight: &map.sight,
         movement: both.then_some(map.movement()),
-        merged: links,
+        merged: &map.merged,
         ground: &map.points,
         paths: map.movement(),
         squared_length: &|u, v| squared_length(map.points[u], map.points[v]),
@@ -165,7 +154,7 @@ struct Space<'a> {
     /// The graph that the metric and angular paths go along.
     paths: &'a Graph,
     /// Pairs of vertices that count as one place.
-    merged: Vec<(usize, usize)>,
+    merged: &'a [(usize, usize)],
     /// The vertices on the plane, for the turns.
     ground: &'a [Point],
     squared_length: &'a (dyn Fn(usize, usize) -> u128 + Sync),
@@ -174,7 +163,7 @@ struct Space<'a> {
 
 /// Adds the measures to a table that holds the vertices, and writes it.
 fn measure(space: &Space, args: &MapArgs, mut table: Table) -> Result<(), Failure> {
-    let links = &space.merged;
+    let links = space.merged;
     if (args.metric || args.angular.is_some()) && !links.is_empty() {
         return Err(bad_input("--metric and --angular with --merge are not supported yet"));
     }
@@ -201,6 +190,9 @@ fn measure(space: &Space, args: &MapArgs, mut table: Table) -> Result<(), Failur
     }
     if let Some(search) = args.angular {
         let rows = angular::angular_measures(space.paths, space.ground, search);
+        if rows.is_none() {
+            note("the angular columns are empty: two linked points are 9007199 units or more apart");
+        }
         table.add(["angular_node_count", "angular_total_depth", "angular_mean_depth"], |v| {
             let row = rows.as_ref().map(|rows| rows[v]);
             // The depth of a point that reaches no other one is not defined.
@@ -209,7 +201,8 @@ fn measure(space: &Space, args: &MapArgs, mut table: Table) -> Result<(), Failur
         });
     }
     if args.metric {
-        let rows = metric::metric_measures_with(space.paths, space.sight, space.squared_length);
+        let rows = metric::metric_measures_with(space.paths, space.sight, space.squared_length)
+            .ok_or_else(|| bad_input("--metric: a path is too long, 18446744073 units or more"))?;
         let columns = [
             "metric_node_count",
             "metric_mean_shortest_path_distance",
@@ -329,30 +322,26 @@ fn read_drawing(path: &str) -> Result<Drawing, Failure> {
     Ok(drawing)
 }
 
-/// Reads merge links: x1 y1 x2 y2 on each line, after an optional heading, as depthmapX writes them.
-fn read_links(path: &str, map: &VisibilityMap) -> Result<Vec<(usize, usize)>, Failure> {
-    let bytes = read(path, "cannot read the merge file")?;
-    let mut values = Vec::new();
-    for word in bytes.split(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | b',')).filter(|word| !word.is_empty()) {
-        match parse_nano(word) {
-            Some(value) => values.push(value),
-            None if values.is_empty() => {}
-            None => return Err(bad_input("the merge file must hold numbers: x1 y1 x2 y2 on each line")),
-        }
-    }
-    let (links, rest) = values.as_chunks::<4>();
-    if !rest.is_empty() {
-        return Err(bad_input("the merge file must hold four numbers for each link"));
-    }
+/// Reads files of merge links: x1 y1 x2 y2 on each line, after an optional heading, as depthmapX writes them.
+fn read_links(files: &[String]) -> Result<Vec<(Point, Point)>, Failure> {
     let mut found = Vec::new();
-    for &[x1, y1, x2, y2] in links {
-        // Each check takes both points before the next check.
-        let points = Point::new(x1, y1).zip(Point::new(x2, y2)).ok_or_else(|| bad_input("a merge point is out of range"))?;
-        if map.grid.cell_at(points.0).is_none() || map.grid.cell_at(points.1).is_none() {
-            return Err(bad_input("a merge point is outside the grid"));
+    for path in files {
+        let bytes = read(path, "cannot read the merge file")?;
+        let mut values = Vec::new();
+        for word in bytes.split(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | b',')).filter(|word| !word.is_empty()) {
+            match parse_nano(word) {
+                Some(value) => values.push(value),
+                None if values.is_empty() => {}
+                None => return Err(bad_input("the merge file must hold numbers: x1 y1 x2 y2 on each line")),
+            }
         }
-        let vertices = map.vertex_at(points.0).zip(map.vertex_at(points.1));
-        found.push(vertices.ok_or_else(|| bad_input("a merge point is not in a filled cell"))?);
+        let (links, rest) = values.as_chunks::<4>();
+        if !rest.is_empty() {
+            return Err(bad_input("the merge file must hold four numbers for each link"));
+        }
+        for &[x1, y1, x2, y2] in links {
+            found.push(Point::new(x1, y1).zip(Point::new(x2, y2)).ok_or_else(|| bad_input("a merge point is out of range"))?);
+        }
     }
     Ok(found)
 }

@@ -156,6 +156,8 @@ The crate `enfilade-plan` makes the visibility graph from a DXF plan, as Turner 
    for the global measures and step depth, and uses the graph without merges for connectivity, clustering coefficient,
    control and controllability. A merged group counts once in the node count. The links come as a file of `x1 y1 x2 y2`
    lines, as depthmapX writes them; each point names the cell whose centre is nearest.
+   If only one end of a link is in the filled space, the fill goes on from the centre of the other end, and the number of these new points is
+   reported. The original refuses such a link. The new space must be closed: a link to the outside of the plan is an error.
 
 Note 7. The handbook does not say where the grid starts or what happens when a line of sight just touches a wall. The two
 rules above are the ones that give depthmapX 0.10.0's cells and edges exactly on the three test plans (gallery at grids
@@ -329,8 +331,8 @@ Turner (2007), which is a measure of segment maps (M6).
    barrier unless the two block the same; it blocks what one of the two tiles blocks. So an area of equal tiles acts by its outline, and two points in one cloud of
    smoke see each other. But smoke and a wall side by side are two areas: else one could see from the smoke into the wall and through it.
 5. **Grid.** With `subdivide` n, the spacing is `cell_size / n`, and each tile has n × n points, the first at `origin + (spacing / 2, spacing / 2)`.
-   `cell_size / (2n)` must have at most 9 decimal places. Without `rows` the grid is the same, from `origin`.
-6. **Seed.** A seed in a tile that blocks movement, or outside the tiles, is an error. The inside of a closed line of `barriers` is not known to be blocked.
+   `cell_size / (2n)` must have at most 9 decimal places; the error message gives the nearest size that has. Without `rows` the grid is the same, from `origin`.
+6. **Seed.** A seed or an end of a merge link in a tile that blocks movement, or outside the tiles, is an error. The inside of a closed line of `barriers` is not known to be blocked.
 7. **Numbers** are read from their decimal text into nano-units, as in a DXF file, not through floats.
 8. **Measures.** Section 4 applies to each graph; the columns of the movement graph start with `move_`. The paths of `--metric` and `--angular` go along the movement graph.
    The point moments are sums over the visible points, so they use the sight graph.

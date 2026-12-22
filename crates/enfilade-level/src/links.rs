@@ -1,6 +1,6 @@
 //! The links format: points and the links between them, worked out elsewhere (docs/SPEC.md, section 4.7).
 
-use crate::json::{LevelError, Result, error};
+use crate::json::{LevelError, Result, check_head, error, from_json};
 use enfilade::Graph;
 use enfilade_plan::{Point, Point3, parse_nano};
 use serde::Deserialize;
@@ -21,20 +21,16 @@ pub struct LinkedPoints {
 struct File {
     #[serde(rename = "format")]
     _format: String,
-    version: u64,
+    #[serde(rename = "version")]
+    _version: u64,
     points: Vec<Vec<Number>>,
     sight: Vec<[u32; 2]>,
     movement: Vec<[u32; 2]>,
 }
 
 pub fn read(text: &[u8]) -> Result<LinkedPoints> {
-    let file: File = match serde_json::from_slice(text) {
-        Ok(file) => file,
-        Err(fault) => return error("", fault.to_string()),
-    };
-    if file.version != 1 {
-        return error("version", "this program reads version 1");
-    }
+    check_head(text, &["enfilade-links"])?;
+    let file: File = from_json(text)?;
     let Some(dimensions) = file.points.first().map(Vec::len) else {
         return error("points", "must have a point");
     };
@@ -98,5 +94,7 @@ mod tests {
         assert_eq!(place(r#""points":[],"sight":[],"movement":[]"#), Some("points".to_string()));
         let missing = file(r#""points":[[0,0]],"sight":[]"#).err().unwrap().to_string();
         assert!(missing.contains("movement"), "{missing}");
+        assert_eq!(read(b"{\"format\":\"enfilade-links\",\"version\":2,\"layers\":[]}").err().unwrap().place, "version");
+        assert!(file(r#""points":[[0,0]],"sight":[],"sight":[],"movement":[]"#).err().unwrap().to_string().contains("duplicate field `sight`"));
     }
 }

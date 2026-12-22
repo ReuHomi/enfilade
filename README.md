@@ -72,7 +72,7 @@ python3 examples/svg_map.py cells.geojson examples/floor.dxf integration_hh cell
 | `--sources A,B,...` | `level`, `plan`, edges | add the step depth from the nearest of these vertices (numbers in the column `index`) |
 | `--metric` | `level`, `plan` | add shortest metric paths, straight-line distances and point moments (not with `--merge`) |
 | `--angular`, `--angular-exact` | `level`, `plan` | add the least total turn: a fast approximation, or exactly as defined (slow) (2D only, not with `--merge`) |
-| `--merge LINKS.txt` | `level`, `plan` | merge pairs of cells, for example stairs between floors: lines of `x1 y1 x2 y2` |
+| `--merge LINKS.txt` | `level`, `plan` | merge pairs of cells, for example stairs between floors that are drawn side by side: lines of `x1 y1 x2 y2`. The space at the other end is analysed too |
 | `--fewest` | `axial` | reduce the all-line map to the fewest-line map |
 | `--radius R` | `axial`, `axial-drawn` | the radius of the local columns (default 3) |
 | `--geojson OUT` | all but edges | also write the cells or lines with their measures |
@@ -105,7 +105,7 @@ A measure that is not defined for a vertex is an empty cell. The exit status is 
 
 | Key | Meaning |
 |---|---|
-| `cell_size` | the side of a tile |
+| `cell_size` | the side of a tile, in at most 9 decimal places. Write `0.1`, not the `0.10000000149` that a 32-bit float can become |
 | `kinds` | what each kind of obstacle blocks. `.` is always open and needs no entry |
 | `rows` | the tiles, one character each. Tile `c` of row `r` starts at `origin + (c, r) · cell_size`. Outside the tiles, everything is blocked |
 | `barriers` | lines through `points`; `"closed": true` joins the last point to the first |
@@ -113,7 +113,7 @@ A measure that is not defined for a vertex is an empty cell. The exit status is 
 | `subdivide` | n × n points in each tile (default 1: one point, at the centre) |
 | `origin` | the corner of the first tile (default `[0, 0]`) |
 
-A level has `rows`, `barriers`, or both. A name that the format does not know is an error with its place; nothing is guessed. Rules: [docs/SPEC.md, section 4.6](docs/SPEC.md).
+A level has `rows`, `barriers`, or both. A name that the format does not know, or a key that is there twice, is an error; nothing is guessed. Rules: [docs/SPEC.md, section 4.6](docs/SPEC.md).
 
 ## Points and links (any engine, 2D or 3D)
 
@@ -262,11 +262,9 @@ assert_eq!(rows[0].global.relative_asymmetry, Some(1.0)); // the end of a line: 
 
 ```rust
 use enfilade_level::Level;
-use enfilade_plan::VisibilityMap;
 
 let level = Level::from_json(&std::fs::read("examples/level.json")?)?;
-let grid = level.grid().ok_or("the level is too large")?;
-let map = VisibilityMap::new(&level.barriers, grid, level.seed.ok_or("no seed")?)?;
+let map = level.map(None, &[])?;                          // from the seed in the file, with no merge links
 let (seen, reached) = (map.sight.analyse(&[]), map.movement().analyse(&[]));
 ```
 

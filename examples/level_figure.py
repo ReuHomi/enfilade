@@ -30,6 +30,12 @@ def mix(t):
     return "#%02x%02x%02x" % tuple(round(p + (q - p) * (t * (len(RAMP) - 1) - k)) for p, q in zip(a, b))
 
 
+def extent(values):
+    """The least and the greatest value, or None, None if a measure is not defined at any point."""
+    known = [v for v in values if v is not None]
+    return (min(known), max(known)) if known else (None, None)
+
+
 def text(x, y, words, size=15, fill=SOFT, more=""):
     return f'<text x="{x:.1f}" y="{y:.1f}" font-size="{size}" fill="{fill}" {more}>{words}</text>'
 
@@ -45,7 +51,7 @@ def panel(rows, level, measure, left):
     if measure != "links":
         out.append(text(left + WIDTH, 27, measure, 14, SOFT, 'text-anchor="end" font-family="monospace"'))
         values = [float(r[measure]) if r[measure] else None for r in rows]
-        low, high = min(v for v in values if v is not None), max(v for v in values if v is not None)
+        low, high = extent(values)
         fills = [REST if v is None else mix((v - low) / (high - low or 1)) for v in values]
     else:
         near = [(r["step_depth"] == "1", r["move_step_depth"] == "1") for r in rows]
@@ -54,7 +60,7 @@ def panel(rows, level, measure, left):
         x, y = X(float(r["x"])) - side / 2, Y(float(r["y"])) - side / 2
         out.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{side + 0.6:.1f}" height="{side + 0.6:.1f}" fill="{fill}"/>')
     out = [out[0]] + ['<g shape-rendering="crispEdges">'] + out[1:] + ["</g>"]
-    kinds = {name: (k["sight"] == "block", k["movement"] == "block") for name, k in level["kinds"].items()}
+    kinds = {name: (k["sight"] == "block", k["movement"] == "block") for name, k in level.get("kinds", {}).items()}
     style = {(True, True): f'fill="{WALL}" stroke="{WALL}"', (False, True): 'fill="url(#water)"',
              (True, False): f'fill="url(#cloth)" stroke="{INK}" stroke-width="2"'}
     for r, row in enumerate(tiles):
@@ -75,6 +81,8 @@ def panel(rows, level, measure, left):
             out += [f'<rect x="{x}" y="{y - 13}" width="16" height="16" rx="3" fill="{fill}"/>', text(x + 23, y, words)]
             x += wide
     else:
+        if low is None:
+            return out + [text(left, y, "not defined at any point")], bottom + 48
         out.append(text(left, y, f"{low:.4g}"))
         out.append(f'<rect x="{left + 45}" y="{y - 12}" width="220" height="13" rx="3" fill="url(#ramp)"/>')
         out.append(text(left + 273, y, f"{high:.4g}"))

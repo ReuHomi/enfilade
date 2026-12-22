@@ -2,9 +2,10 @@
 
 use crate::Level;
 use crate::tiles::{Tiles, outlines};
-use enfilade_plan::{Barrier, Blocks, Point, Segment, parse_nano};
+use enfilade_plan::{Barrier, Blocks, Point, Segment, format_nano, parse_nano};
+use serde::de::{Deserialize, DeserializeOwned, Deserializer, Error, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 /// What is wrong with a level file, and where.
@@ -29,22 +30,96 @@ pub fn error<T>(place: impl Into<String>, problem: impl Into<String>) -> Result<
     Err(LevelError { place: place.into(), problem: problem.into() })
 }
 
+pub fn from_json<T: DeserializeOwned>(text: &[u8]) -> Result<T> {
+    serde_json::from_slice(text)
+        .or_else(|fault| error("", if fault.is_data() { fault.to_string() } else { format!("the file is not JSON: {fault}") }))
+}
+
+/// Checks the format and the version, before anything that depends on them. Returns the format.
+pub fn check_head(text: &[u8], formats: &[&str]) -> Result<String> {
+    #[derive(serde::Deserialize)]
+    struct Head {
+        format: Option<Value>,
+        version: Option<Value>,
+    }
+    let head: Head = from_json(text)?;
+    let Some(format) = head.format.as_ref().and_then(Value::as_str).filter(|format| formats.contains(format)) else {
+        return error("format", format!("must be {}", formats.iter().map(|format| format!("\"{format}\"")).collect::<Vec<_>>().join(" or ")));
+    };
+    match head.version.map(|version| version.as_u64()) {
+        Some(Some(1)) => Ok(format.to_string()),
+        Some(_) => error("version", "this program reads version 1"),
+        None => error("", "\"version\" is missing"),
+    }
+}
+
+/// Reads any JSON value and keeps nothing: it fails if an object has a key twice. `Value` would keep the last one.
+struct NoKeyTwice;
+
+impl<'de> Deserialize<'de> for NoKeyTwice {
+    fn deserialize<D: Deserializer<'de>>(from: D) -> std::result::Result<NoKeyTwice, D::Error> {
+        from.deserialize_any(NoKeyTwice)
+    }
+}
+
+impl<'de> Visitor<'de> for NoKeyTwice {
+    type Value = NoKeyTwice;
+
+    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("a JSON value")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> std::result::Result<NoKeyTwice, A::Error> {
+        let mut keys = HashSet::new();
+        while let Some(key) = map.next_key::<String>()? {
+            if keys.contains(&key) {
+                return Err(A::Error::custom(format!("the key \"{key}\" is there twice")));
+            }
+            keys.insert(key);
+            map.next_value::<NoKeyTwice>()?;
+        }
+        Ok(NoKeyTwice)
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut list: A) -> std::result::Result<NoKeyTwice, A::Error> {
+        while list.next_element::<NoKeyTwice>()?.is_some() {}
+        Ok(NoKeyTwice)
+    }
+
+    fn visit_unit<E>(self) -> std::result::Result<NoKeyTwice, E> {
+        Ok(NoKeyTwice)
+    }
+
+    fn visit_bool<E>(self, _: bool) -> std::result::Result<NoKeyTwice, E> {
+        Ok(NoKeyTwice)
+    }
+
+    fn visit_i64<E>(self, _: i64) -> std::result::Result<NoKeyTwice, E> {
+        Ok(NoKeyTwice)
+    }
+
+    fn visit_u64<E>(self, _: u64) -> std::result::Result<NoKeyTwice, E> {
+        Ok(NoKeyTwice)
+    }
+
+    fn visit_f64<E>(self, _: f64) -> std::result::Result<NoKeyTwice, E> {
+        Ok(NoKeyTwice)
+    }
+
+    fn visit_str<E>(self, _: &str) -> std::result::Result<NoKeyTwice, E> {
+        Ok(NoKeyTwice)
+    }
+}
+
 /// The kind that every level has: it blocks nothing.
 const OPEN: &str = ".";
 
 pub fn read(text: &[u8]) -> Result<Level> {
-    let value: Value = match serde_json::from_slice(text) {
-        Ok(value) => value,
-        Err(fault) => return error("", format!("the file is not JSON: {fault}")),
-    };
+    check_head(text, &["enfilade-level"])?;
+    from_json::<NoKeyTwice>(text)?;
+    let value: Value = from_json(text)?;
     let known = ["format", "version", "cell_size", "subdivide", "origin", "kinds", "rows", "barriers", "seed"];
     let file = object(&value, "", &known)?;
-    if file.get("format").and_then(Value::as_str) != Some("enfilade-level") {
-        return error("format", "must be \"enfilade-level\" or \"enfilade-links\"");
-    }
-    if required(file, "", "version")?.as_u64() != Some(1) {
-        return error("version", "this program reads version 1");
-    }
 
     let cell_size = number(required(file, "", "cell_size")?, "cell_size")?;
     let subdivide = match file.get("subdivide") {
@@ -55,8 +130,18 @@ pub fn read(text: &[u8]) -> Result<Level> {
         return error("cell_size", "must be above 0");
     }
     // The points are half a spacing from the sides of a tile, and that must be a whole number.
-    if cell_size % (2 * subdivide) != 0 {
-        return error("subdivide", "cell_size / (2 · subdivide) must have at most 9 decimal places");
+    let step = 2 * subdivide;
+    if cell_size % step != 0 {
+        let nearest = ((cell_size + (step - 1) / 2) / step * step).max(step);
+        let points = if subdivide == 1 { String::new() } else { format!(" with subdivide {subdivide}") };
+        return error(
+            "cell_size",
+            format!(
+                "{} cannot be used{points}, because half the distance of two points needs more than 9 decimal places; {} can",
+                format_nano(cell_size),
+                format_nano(nearest)
+            ),
+        );
     }
     let spacing = cell_size / subdivide;
     let origin = file.get("origin").map_or(Ok(Point::new(0, 0).expect("0 is in range")), |v| point(v, "origin"))?;
@@ -234,11 +319,39 @@ mod tests {
         assert_eq!(fault(r##""rows":["#.","#x"]"##), "rows[1], tile 1: the kind \"x\" is not in kinds");
         assert_eq!(fault(r##""rows":["#.","#"]"##), "rows[1]: has 1 tiles, but the first row has 2; each row must have the same number, 1 or more");
         assert_eq!(fault(r##""barriers":[{"kind":"#","points":[[0,0],[1]]}]"##), "barriers[0].points[1]: must be [x, y]");
-        assert_eq!(fault(r##""rows":["."],"subdivide":3"##), "subdivide: cell_size / (2 · subdivide) must have at most 9 decimal places");
+        assert_eq!(
+            fault(r##""rows":["."],"subdivide":3"##),
+            "cell_size: 1 cannot be used with subdivide 3, because half the distance of two points needs more than 9 decimal places; 1.000000002 can"
+        );
         assert_eq!(fault(r##""row":["."]"##), "the format has no \"row\" here");
         assert_eq!(fault(r##""rows":[]"##), "rows: must have a row");
         assert_eq!(fault(r##""seed":[0,0]"##), "the level has no barrier, and no tile that differs from the outside");
         assert!(read(b"{").err().unwrap().to_string().starts_with("the file is not JSON"));
-        assert_eq!(read(b"{\"format\":\"enfilade-level\",\"version\":2}").err().unwrap().place, "version");
+        assert_eq!(read(b"{\"format\":\"enfilade-level\",\"version\":2,\"layers\":[]}").err().unwrap().place, "version");
+        assert_eq!(read(b"{\"format\":\"enfilade-links\",\"version\":1}").err().unwrap().place, "format");
+        assert!(read(b"[]").is_err());
+    }
+
+    #[test]
+    fn no_key_is_there_twice() {
+        for (rest, key) in [
+            (r##""rows":[".."],"rows":["."]"##, "rows"),
+            (r##""rows":[".."],"cell_size":2"##, "cell_size"),
+            (r##""barriers":[{"kind":"#","kind":"#","points":[[0,0],[1,0]]}]"##, "kind"),
+        ] {
+            assert!(fault(rest).starts_with(&format!("the key \"{key}\" is there twice at line 1")), "{}", fault(rest));
+        }
+    }
+
+    #[test]
+    fn a_size_that_cannot_be_used_comes_with_one_that_can() {
+        let size = |size: &str| {
+            read(format!("{{\"format\":\"enfilade-level\",\"version\":1,\"cell_size\":{size},\"rows\":[\".\"]}}").as_bytes())
+                .err()
+                .map(|e| e.to_string())
+        };
+        assert!(size("0.10000000149011612").unwrap().ends_with("; 0.1 can"));
+        assert!(size("0.000000001").unwrap().ends_with("; 0.000000002 can"));
+        assert_eq!([size("0.1"), size("0.30000001192092896")], [None, None]);
     }
 }

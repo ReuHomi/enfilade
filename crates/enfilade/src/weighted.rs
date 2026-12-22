@@ -25,7 +25,7 @@ impl<'g, T> EdgeData<'g, T> {
 }
 
 /// The length of the shortest path from `source` to each vertex (Dijkstra). None for a vertex that it
-/// cannot reach. Panics if `source` is not a vertex.
+/// cannot reach. A length of `u64::MAX` means that long or longer. Panics if `source` is not a vertex.
 pub fn shortest_lengths(edges: &EdgeData<u64>, source: usize) -> Vec<Option<u64>> {
     let mut best: Vec<Option<u64>> = vec![None; edges.graph.vertex_count()];
     best[source] = Some(0);

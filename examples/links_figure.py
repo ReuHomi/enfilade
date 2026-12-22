@@ -8,7 +8,7 @@ Each point is a square with the side SPACING. No package beyond the Python stand
 import csv
 import sys
 
-from level_figure import INK, RAMP, REST, SOFT, TITLES, mix, text
+from level_figure import INK, RAMP, REST, SOFT, TITLES, extent, mix, text
 
 UNIT, LIFT = 34, 58  # pixels for one unit along the ground, and up
 
@@ -24,7 +24,7 @@ def main(cells, spacing, measures, target):
     for k, name in enumerate(names):
         left, top = 24 + k * (wide + 40), 56
         values = [float(r[name]) if r[name] else None for r in rows]
-        least, most = min(v for v in values if v is not None), max(v for v in values if v is not None)
+        least, most = extent(values)
         body.append(text(left, 30, TITLES.get(name, name), 20, INK, 'font-weight="600"'))
         # From the back to the front, and what is higher on top of what is below it.
         for (x, y, z), value in sorted(zip(places, values), key=lambda p: (p[0][2], p[0][0] + p[0][1])):
@@ -33,6 +33,9 @@ def main(cells, spacing, measures, target):
             fill = REST if value is None else mix((value - least) / (most - least or 1))
             body.append(f'<polygon points="{shape}" fill="{fill}" stroke="white" stroke-width="1"/>')
         y = top + high + 34
+        if least is None:
+            body.append(text(left, y, "not defined at any point"))
+            continue
         body += [text(left, y, f"{least:.4g}"), f'<rect x="{left + 45}" y="{y - 12:.1f}" width="180" height="13" rx="3" fill="url(#ramp)"/>',
                  text(left + 233, y, f"{most:.4g}"), text(left + wide, y, name, 14, SOFT, 'text-anchor="end" font-family="monospace"')]
     width, height = 48 + len(names) * wide + (len(names) - 1) * 40, high + 110

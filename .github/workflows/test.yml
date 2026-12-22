@@ -15,3 +15,9 @@ jobs:
       - run: cargo test --release --workspace --locked
       - run: cargo build --release --locked
       - run: python3 tests/run.py
+  oldest-rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.88 --profile minimal
+      - run: cargo +1.88 check --workspace --locked

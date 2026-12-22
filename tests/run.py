@@ -138,6 +138,27 @@ def main():
         status, err, table, _ = go("level", level("unknown_kind"), "OUT")
         check("level: an unknown kind", (status, table) == (2, None) and 'rows[1], tile 0: the kind "?" is not in kinds' in err)
 
+        # Merge links to spaces that the seed does not reach: the fill goes on from their other end.
+        def linking(*lines):
+            path = os.path.join(folder, "merge.txt")
+            with open(path, "w") as file:
+                file.write("\n".join(lines))
+            return path
+
+        status, err, table, _ = go("plan", plan("two_rooms"), "0.5", "4.9", "5", "OUT", "--merge", linking("1 1 9 9"))
+        joined = rows(table)
+        check("a merge link to another room", status == 0 and len(joined) == 190 + 171 and len({r["node_count"] for r in joined}) == 1 and "171 points" in err)
+        check("a merge link to the outside", go("plan", plan("box"), "0.5", "5", "5", "OUT", "--merge", linking("1 1 10.5 5"))[::2] == (2, None))
+        check("a merge link that nothing reaches", go("plan", plan("two_rooms"), "0.5", "4.9", "5", "OUT", "--merge", linking("9 1 9 9"))[::2] == (2, None))
+        check("level: a merge link into a wall", go("level", level("in_wall"), "OUT", "--seed", "0.5", "0.5", "--merge", linking("0.5 0.5 1.5 1.5"))[::2] == (2, None))
+
+        # Figures. All points of an open level see each other, so integration is not defined at any of them.
+        for script, name, arguments in (("level_figure.py", "open", (level("open"),)), ("links_figure.py", "open_links", ("1",))):
+            out, picture = os.path.join(folder, "out.csv"), os.path.join(folder, "figure.svg")
+            made = go("level", level(name), "OUT", "--sources", "0")[0]
+            done = subprocess.run([sys.executable, os.path.join(ROOT, "examples", script), out, *arguments, "integration_hh,mean_depth", picture], capture_output=True)
+            check(script + " with a measure that is not defined", (made, done.returncode) == (0, 0), done.stderr)
+
         # Points and links. The pool again: all points see each other, and one walks along the sides only.
         def linked(points, sight, movement, *options):
             path = os.path.join(folder, "links.json")

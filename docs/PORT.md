@@ -31,10 +31,13 @@ The code was written again in modules ([ARCHITECTURE.md](ARCHITECTURE.md)), with
 stage 1: the tests, the 19 larger runs, and more than 10 000 runs on random plans and edge lists, a part of them faulty. The CSV and GeoJSON
 files, the messages and the exit status were the same in all of them.
 
-Two differences remain, both for faulty or unusual input:
+These differences remain, all for faulty or unusual input:
 
 1. The arguments are checked before the files are read. With more than one fault, the message (and so the exit status) can be about another one.
 2. A number between 0 and about 10⁻⁴⁵ in a DXF file is read as 0. The original refused some of these.
+3. A merge link can go to a space that the seed does not reach ([SPEC.md](SPEC.md), section 4.2, rule 6). The original gives an error.
+4. With `--metric`, a path of 18446744073 units or more is an error. The original gives a value that is too small.
+5. With `--angular`, a note tells that two linked points are too far apart (9007199 units or more). The original leaves the columns empty without a note.
 
 Time (4 processor cores, one run each):
 
