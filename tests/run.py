@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""Regression tests of the command-line tool, from its input files to its output files.
+
+    python3 tests/run.py [PROGRAM]        the default is target/release/spacedepth_cli
+    python3 tests/run.py PROGRAM --write  writes the expected files again: only for a change on purpose
+
+GOLDEN: the output must be the same, byte for byte, as the file in tests/expected. The Rattle program
+spacedepth v0.5.1 made these files, built with atan2_nearest and log2_nearest (docs/PORT.md).
+The other tests check facts that must be true of the output."""
+import csv
+import os
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+FLOOR = os.path.join(ROOT, "examples", "floor.dxf")
+
+
+def plan(name):
+    return os.path.join(HERE, "plans", name + ".dxf")
+
+
+GOLDEN = {
+    "edges": [os.path.join(HERE, "edges.txt"), "OUT", "--sources", "0,4"],
+    "vga": ["plan", FLOOR, "0.5", "10", "6", "OUT", "--sources", "0", "--metric", "--angular", "--geojson", "GEO"],
+    "vga_exact": ["plan", FLOOR, "1", "10", "6", "OUT", "--angular-exact"],
+    "merge": ["plan", FLOOR, "0.5", "10", "6", "OUT", "--merge", os.path.join(HERE, "links.txt"), "--sources", "0"],
+    "axial": ["axial", FLOOR, "10", "6", "OUT", "--geojson", "GEO"],
+    "axial_fewest": ["axial", FLOOR, "10", "6", "OUT", "--fewest", "--radius", "2"],
+    "axial_plus": ["axial", plan("plus_outline"), "2", "2.1", "OUT"],
+    "axial_drawn": ["axial-drawn", plan("drawn"), "OUT"],
+}
+
+failures = []
+
+
+def check(name, ok, detail=""):
+    print("%-4s %s%s" % ("ok" if ok else "FAIL", name, "" if ok else "  " + str(detail)))
+    if not ok:
+        failures.append(name)
+
+
+def run(program, args, folder):
+    """Returns (exit status, stderr, CSV bytes or None, GeoJSON bytes or None)."""
+    out, geo = os.path.join(folder, "out.csv"), os.path.join(folder, "out.geojson")
+    for f in (out, geo):
+        if os.path.exists(f):
+            os.remove(f)
+    names = {"OUT": out, "GEO": geo}
+    done = subprocess.run([program] + [names.get(a, a) for a in args], capture_output=True, text=True, timeout=300)
+    files = [open(f, "rb").read() if os.path.exists(f) else None for f in (out, geo)]
+    return done.returncode, done.stderr, files[0], files[1]
+
+
+def rows(data):
+    return list(csv.DictReader((data or b"").decode().splitlines()))
+
+
+def main():
+    names = [a for a in sys.argv[1:] if not a.startswith("--")]
+    program = os.path.abspath(names[0]) if names else os.path.join(ROOT, "target", "release", "spacedepth_cli")
+    with tempfile.TemporaryDirectory() as folder:
+        def go(*args):
+            return run(program, list(args), folder)
+
+        for name, args in GOLDEN.items():
+            status, err, table, geo = go(*args)
+            for data, ending in ((table, ".csv"), (geo, ".geojson")):
+                if ending == ".geojson" and "GEO" not in args:
+                    continue
+                expected = os.path.join(HERE, "expected", name + ending)
+                if "--write" in sys.argv:
+                    open(expected, "wb").write(data)
+                check("golden " + name + ending, status == 0 and data == open(expected, "rb").read(), (status, err))
+
+        # One space gives one axial map, however it is drawn.
+        def axial(name, x="2", y="2.1"):
+            status, err, table, _ = go("axial", plan(name), x, y, "OUT")
+            measures = sorted(tuple(v for k, v in r.items() if k not in ("index", "x1", "y1", "x2", "y2", "line_length", "choice", "choice_norm"))
+                              for r in rows(table))
+            return status, len(measures), measures
+
+        check("walls that cross make corners", axial("plus_overlap") == axial("plus_outline") and axial("plus_overlap")[1] == 16)
+        seed = ("1.290081", "2.597247")
+        check("the same, turned (rounded crossings)", axial("plus_overlap_turned", *seed) == axial("plus_outline_turned", *seed)
+              and axial("plus_overlap_turned", *seed)[1] == 16)
+        check("walls that go past a corner", axial("overshoot") == axial("box") and axial("box")[1] == 2)
+        check("the same, turned", axial("overshoot_turned", *seed) == axial("box"))
+        check("axial: seed outside the plan", go("axial", plan("box"), "-3", "-4", "OUT")[::2] == (2, None))
+        check("axial: open plan", go("axial", plan("open"), "2", "2.1", "OUT")[::2] == (2, None))
+
+        # The fill starts on the side of the wall where the seed is.
+        def fill(name, x, y):
+            status, err, table, _ = go("plan", plan(name), "0.5", x, y, "OUT")
+            xs = [float(r["x"]) for r in rows(table)]
+            return status, (min(xs), max(xs), len(xs)) if xs else None, err
+
+        check("seed to the right of a wall", fill("two_rooms", "5.1", "5")[:2] == (0, (5.5, 9.5, 171)))
+        check("seed to the left of a wall", fill("two_rooms", "4.9", "5")[:2] == (0, (0.5, 5.0, 190)))
+        check("a fill that leaves the plan gives a note", "out of the plan" in fill("open", "5", "5")[2])
+        check("a closed plan gives no note", fill("box", "5", "5") == (0, (0.5, 9.5, 361), ""))
+
+        # DXF files.
+        status, extent, err = fill("arc", "5", "5")
+        check("an arc is read as a straight line, with a note", (status, extent[2]) == (0, 361) and "1 arcs" in err)
+        check("a mirrored polyline", fill("mirrored", "-5", "2")[:2] == (0, (-9.5, -0.5, 171)))
+        status, extent, err = fill("sheet", "2", "5")
+        check("a line on a layout sheet is not a wall", (status, extent[2]) == (0, 361) and "layout sheet" in err)
+        check("a polyline with no SEQEND", fill("no_seqend", "2", "5")[1] == (0.5, 4.5, 171))
+        check("a DXF file that is cut off", go("plan", plan("cut_off"), "0.5", "5", "5", "OUT")[::2] == (2, None))
+
+        # Edge lists.
+        check("repeated edges and loops add nothing", go(os.path.join(HERE, "edges_repeated.txt"), "OUT", "--sources", "0,4")[2]
+              == open(os.path.join(HERE, "expected", "edges.csv"), "rb").read())
+        check("an unknown option", go(os.path.join(HERE, "edges.txt"), "OUT", "--sources", "0", "--nothing")[::2] == (2, None))
+
+        # Facts of the definitions, on the example plan.
+        table = rows(go("axial", FLOOR, "10", "6", "OUT", "--radius", "100")[2])
+        n = len(table)
+        journeys = sum(int(r["total_depth"]) - (int(r["node_count"]) - 1) for r in table)
+        check("the sum of choice is the sum of d - 1", abs(sum(float(r["choice"]) for r in table) - journeys) < 1e-6 * journeys)
+        check("radius n is the global measure", n > 0 and all(r["total_depth_r100"] == r["total_depth"] and r["integration_hh_r100"] == r["integration_hh"] for r in table))
+    print("%d failed" % len(failures) if failures else "all passed")
+    return 1 if failures else 0
+
+
+sys.exit(main())

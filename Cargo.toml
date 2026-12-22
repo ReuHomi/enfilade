@@ -1,0 +1,22 @@
+[workspace]
+members = ["crates/spacedepth", "crates/spacedepth_plan", "crates/spacedepth_cli"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "Apache-2.0"
+authors = ["ReuHomi"]
+repository = "https://github.com/ReuHomi/spacedepth-rs"
+publish = false
+
+[workspace.dependencies]
+spacedepth = { path = "crates/spacedepth" }
+spacedepth_plan = { path = "crates/spacedepth_plan" }
+# Correctly rounded atan2 and log2: the same result on each platform (docs/PORT.md).
+core-math = "1.4.0"
+
+# The Rattle original is proved free of overflow. Here an overflow must stop the program, not wrap.
+[profile.release]
+overflow-checks = true
