@@ -5,7 +5,8 @@
     python3 tests/run.py PROGRAM --write  writes the expected files again: only for a change on purpose
 
 GOLDEN: the output must be the same, byte for byte, as the file in tests/expected. The Rattle program
-spacedepth v0.5.1 made these files, built with atan2_nearest and log2_nearest (docs/PORT.md).
+spacedepth v0.5.1 made these files, built with atan2_nearest and log2_nearest (docs/PORT.md);
+enfilade made level.csv.
 The other tests check facts that must be true of the output."""
 import csv
 import os
@@ -22,6 +23,10 @@ def plan(name):
     return os.path.join(HERE, "plans", name + ".dxf")
 
 
+def level(name):
+    return os.path.join(HERE, "levels", name + ".json")
+
+
 GOLDEN = {
     "edges": [os.path.join(HERE, "edges.txt"), "OUT", "--sources", "0,4"],
     "vga": ["plan", FLOOR, "0.5", "10", "6", "OUT", "--sources", "0", "--metric", "--angular", "--geojson", "GEO"],
@@ -31,6 +36,7 @@ GOLDEN = {
     "axial_fewest": ["axial", FLOOR, "10", "6", "OUT", "--fewest", "--radius", "2"],
     "axial_plus": ["axial", plan("plus_outline"), "2", "2.1", "OUT"],
     "axial_drawn": ["axial-drawn", plan("drawn"), "OUT"],
+    "level": ["level", os.path.join(ROOT, "examples", "level.json"), "OUT", "--sources", "0", "--metric", "--angular"],
 }
 
 failures = []
@@ -110,6 +116,25 @@ def main():
         check("a line on a layout sheet is not a wall", (status, extent[2]) == (0, 361) and "layout sheet" in err)
         check("a polyline with no SEQEND", fill("no_seqend", "2", "5")[1] == (0.5, 4.5, 171))
         check("a DXF file that is cut off", go("plan", plan("cut_off"), "0.5", "5", "5", "OUT")[::2] == (2, None))
+
+        # Levels of 3 × 3 tiles where only the middle one is not open, worked out by hand. A line that touches the
+        # middle tile is blocked: past a pillar, a corner sees the 4 points on its two sides, and the middle of a side sees 2.
+        def links(name):
+            """{(x, y): (sees, goes to, sees only, goes to only)}"""
+            columns = ("connectivity", "move_connectivity", "seen_not_walked", "walked_not_seen")
+            return {(r["x"], r["y"]): tuple(int(r[c]) for c in columns) for r in rows(go("level", level(name), "OUT")[2])}
+
+        def around(corner, side):
+            return {(x, y): side if "1.5" in (x, y) else corner for x in ("0.5", "1.5", "2.5") for y in ("0.5", "1.5", "2.5") if (x, y) != ("1.5", "1.5")}
+
+        check("level: a pillar blocks sight and movement", links("pillar") == around((4, 4, 0, 0), (2, 2, 0, 0)))
+        check("level: a pool blocks only movement", links("pool") == around((7, 4, 3, 0), (7, 2, 5, 0)))
+        check("level: a curtain blocks only sight", links("curtain") == {**around((4, 8, 0, 4), (2, 8, 0, 6)), ("1.5", "1.5"): (0, 8, 0, 8)})
+        check("level: lines with a seed outside the pool", {p: v for p, v in links("lines").items()} == links("pool"))
+        check("level: a seed in a wall", go("level", level("in_wall"), "OUT")[::2] == (2, None))
+        check("level: another seed", go("level", level("in_wall"), "OUT", "--seed", "0.5", "0.5")[0] == 0)
+        status, err, table, _ = go("level", level("unknown_kind"), "OUT")
+        check("level: an unknown kind", (status, table) == (2, None) and 'rows[1], tile 0: the kind "?" is not in kinds' in err)
 
         # Edge lists.
         check("repeated edges and loops add nothing", go(os.path.join(HERE, "edges_repeated.txt"), "OUT", "--sources", "0,4")[2]

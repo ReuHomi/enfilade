@@ -21,7 +21,7 @@ enfilade is a clean-room implementation:
 
 Included:
 
-1. A visibility graph from a list of edges (section 3), or from a DXF plan (section 4.2).
+1. A visibility graph from a list of edges (section 3), from a DXF plan (section 4.2), or from a game level (section 4.6).
 2. The global, local and radius-limited measures of each vertex, and step depth from a set of vertices (section 4).
 3. Merge links (section 4.2), metric analysis (section 4.3) and angular analysis (section 4.4).
 4. Axial analysis: the all-line map, the fewest-line map, hand-drawn axial maps, and choice (section 4.5).
@@ -314,6 +314,33 @@ correlations 0.96 and 0.99. Freeman (1977) was not read; it is cited through Tur
 
 Not in enfilade: radius-limited choice (no source defines which pairs it counts), and the length-weighted choice of
 Turner (2007), which is a measure of segment maps (M6).
+
+## 4.6 Game levels, and sight apart from movement
+
+`enfilade level LEVEL_JSON OUT_CSV` is an addition of enfilade; the original does not have it. The README shows the file format and the columns. The rules:
+
+1. **Two graphs on the same points.** Turner et al. (2001, p. 108) extend the analysis to "both visibility and permeability graphs"; a permeability graph is "the special
+   case of a visibility graph constructed at floor level". Each barrier blocks sight, movement, or both. The sight graph uses the barriers that block sight, the
+   movement graph those that block movement. If each barrier blocks both, the two graphs are equal.
+2. **Points.** The fill of section 4.2, rule 3, stops only at barriers that block movement. So the points are the places that can be reached from the seed. Turner (2004, "Making the
+   visibility graph") prepares the points of an eye-level analysis in the same way: with the obstacles to movement in place.
+3. **Contact.** Rule 5 of section 4.2 applies to both graphs: a barrier blocks a line that only touches it.
+4. **Tiles.** Tile (c, r) goes from `origin + (c, r) · cell_size` to `origin + (c + 1, r + 1) · cell_size`. The outside of the tiles blocks both. A side between two tiles is a
+   barrier unless the two block the same; it blocks what one of the two tiles blocks. So an area of equal tiles acts by its outline, and two points in one cloud of
+   smoke see each other. But smoke and a wall side by side are two areas: else one could see from the smoke into the wall and through it.
+5. **Grid.** With `subdivide` n, the spacing is `cell_size / n`, and each tile has n × n points, the first at `origin + (spacing / 2, spacing / 2)`.
+   `cell_size / (2n)` must have at most 9 decimal places. Without `rows` the grid is the same, from `origin`.
+6. **Seed.** A seed in a tile that blocks movement, or outside the tiles, is an error. The inside of a closed line of `barriers` is not known to be blocked.
+7. **Numbers** are read from their decimal text into nano-units, as in a DXF file, not through floats.
+8. **Measures.** Section 4 applies to each graph; the columns of the movement graph start with `move_`. The paths of `--metric` and `--angular` go along the movement graph.
+   The point moments are sums over the visible points, so they use the sight graph.
+9. **Counts.** `seen_not_walked` is `|N_s \ N_m|` and `walked_not_seen` is `|N_m \ N_s|`, where `N_s` and `N_m` are the neighbours of the point in the two graphs.
+
+Not from a source: barriers that block only sight (at floor level they would block the permeability graph too), and the two counts of rule 9.
+
+The command was compared with an independent program that uses fractions and tests each side of each tile: 282 random levels, with the same points,
+`node_count`, `total_depth`, `connectivity`, `clustering_coefficient`, `step_depth` and counts in both graphs. 70 of these, with walls only, were also drawn as DXF: all columns of
+`plan` were the same, `--metric` and `--angular` included.
 
 ## 5. Contracts to prove
 

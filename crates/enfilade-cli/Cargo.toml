@@ -11,6 +11,7 @@ publish.workspace = true
 [dependencies]
 enfilade.workspace = true
 enfilade-plan.workspace = true
+enfilade-level.workspace = true
 
 [[bin]]
 name = "enfilade"

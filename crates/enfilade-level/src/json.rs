@@ -1,0 +1,244 @@
+//! The neutral format: from JSON to a level.
+
+use crate::Level;
+use crate::tiles::{Tiles, outlines};
+use enfilade_plan::{Barrier, Blocks, Point, Segment, parse_nano};
+use serde_json::{Map, Value};
+use std::collections::HashMap;
+use std::fmt;
+
+/// What is wrong with a level file, and where.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LevelError {
+    /// For example `barriers[2].points[0]`; empty for the file as a whole.
+    pub place: String,
+    pub problem: String,
+}
+
+impl fmt::Display for LevelError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        if self.place.is_empty() { f.write_str(&self.problem) } else { write!(f, "{}: {}", self.place, self.problem) }
+    }
+}
+
+impl std::error::Error for LevelError {}
+
+type Result<T> = std::result::Result<T, LevelError>;
+
+fn error<T>(place: impl Into<String>, problem: impl Into<String>) -> Result<T> {
+    Err(LevelError { place: place.into(), problem: problem.into() })
+}
+
+/// The kind that every level has: it blocks nothing.
+const OPEN: &str = ".";
+
+pub fn read(text: &[u8]) -> Result<Level> {
+    let value: Value = match serde_json::from_slice(text) {
+        Ok(value) => value,
+        Err(fault) => return error("", format!("the file is not JSON: {fault}")),
+    };
+    let known = ["format", "version", "cell_size", "subdivide", "origin", "kinds", "rows", "barriers", "seed"];
+    let file = object(&value, "", &known)?;
+    if file.get("format").and_then(Value::as_str) != Some("enfilade-level") {
+        return error("format", "must be \"enfilade-level\"");
+    }
+    if required(file, "", "version")?.as_u64() != Some(1) {
+        return error("version", "this program reads version 1");
+    }
+
+    let cell_size = number(required(file, "", "cell_size")?, "cell_size")?;
+    let subdivide = match file.get("subdivide") {
+        None => 1,
+        Some(n) => n.as_i64().filter(|n| (1..=1000).contains(n)).map_or_else(|| error("subdivide", "must be a whole number from 1 to 1000"), Ok)?,
+    };
+    if cell_size <= 0 {
+        return error("cell_size", "must be above 0");
+    }
+    // The points are half a spacing from the sides of a tile, and that must be a whole number.
+    if cell_size % (2 * subdivide) != 0 {
+        return error("subdivide", "cell_size / (2 · subdivide) must have at most 9 decimal places");
+    }
+    let spacing = cell_size / subdivide;
+    let origin = file.get("origin").map_or(Ok(Point::new(0, 0).expect("0 is in range")), |v| point(v, "origin"))?;
+    let kinds = file.get("kinds").map_or(Ok(HashMap::new()), read_kinds)?;
+
+    let (tiles, mut barriers) = match file.get("rows") {
+        None => (None, Vec::new()),
+        Some(rows) => {
+            let (tiles, barriers) = read_rows(rows, &kinds, origin, cell_size)?;
+            (Some(tiles), barriers)
+        }
+    };
+    if let Some(lines) = file.get("barriers") {
+        for (k, line) in array(lines, "barriers")?.iter().enumerate() {
+            read_barrier(line, &format!("barriers[{k}]"), &kinds, &mut barriers)?;
+        }
+    }
+    if barriers.is_empty() {
+        return error("", "the level has no barrier, and no tile that differs from the outside");
+    }
+    Ok(Level {
+        barriers,
+        spacing,
+        grid_origin: moved(origin, spacing / 2, spacing / 2, "origin")?,
+        seed: file.get("seed").map(|v| point(v, "seed")).transpose()?,
+        tiles,
+    })
+}
+
+fn read_kinds(value: &Value) -> Result<HashMap<String, Blocks>> {
+    let Value::Object(entries) = value else {
+        return error("kinds", "must be an object");
+    };
+    let mut kinds = HashMap::new();
+    for (name, entry) in entries {
+        let place = format!("kinds.{name}");
+        let entry = object(entry, &place, &["sight", "movement"])?;
+        let blocks = |what: &str| match required(entry, &place, what)?.as_str() {
+            Some("block") => Ok(true),
+            Some("open") => Ok(false),
+            _ => error(format!("{place}.{what}"), "must be \"block\" or \"open\""),
+        };
+        let blocks = Blocks { sight: blocks("sight")?, movement: blocks("movement")? };
+        if name == OPEN && blocks != Blocks::NOTHING {
+            return error(place, "this kind is always open");
+        }
+        kinds.insert(name.clone(), blocks);
+    }
+    Ok(kinds)
+}
+
+fn kind(kinds: &HashMap<String, Blocks>, name: &str, place: &str) -> Result<Blocks> {
+    match kinds.get(name) {
+        Some(&blocks) => Ok(blocks),
+        None if name == OPEN => Ok(Blocks::NOTHING),
+        None => error(place, format!("the kind \"{name}\" is not in kinds")),
+    }
+}
+
+fn read_rows(value: &Value, kinds: &HashMap<String, Blocks>, origin: Point, cell_size: i64) -> Result<(Tiles, Vec<Barrier>)> {
+    let mut rows: Vec<Vec<Blocks>> = Vec::new();
+    for (r, row) in array(value, "rows")?.iter().enumerate() {
+        let place = format!("rows[{r}]");
+        let Some(text) = row.as_str() else {
+            return error(place, "must be a text");
+        };
+        let tiles: Result<Vec<Blocks>> =
+            text.chars().enumerate().map(|(c, name)| kind(kinds, name.encode_utf8(&mut [0; 4]), &format!("{place}, tile {c}"))).collect();
+        let tiles = tiles?;
+        let width = rows.first().map_or(tiles.len(), Vec::len);
+        if tiles.is_empty() || tiles.len() != width {
+            return error(place, format!("has {} tiles, but the first row has {width}; each row must have the same number, 1 or more", tiles.len()));
+        }
+        rows.push(tiles);
+    }
+    let Some(width) = rows.first().map(Vec::len) else {
+        return error("rows", "must have a row");
+    };
+    let corner = |c: usize, r: usize| {
+        let along = |count: usize| i64::try_from(count).ok()?.checked_mul(cell_size);
+        Point::new(origin.x().checked_add(along(c)?)?, origin.y().checked_add(along(r)?)?)
+    };
+    // The coordinates go up with c and r, so the last corner tells for all.
+    if corner(width, rows.len()).is_none() {
+        return error("rows", "the coordinates are too large");
+    }
+    let barriers = outlines(&rows, |c, r| corner(c, r).expect("it is between the origin and the last corner"));
+    Ok((Tiles { origin, size: cell_size, rows }, barriers))
+}
+
+fn read_barrier(value: &Value, place: &str, kinds: &HashMap<String, Blocks>, barriers: &mut Vec<Barrier>) -> Result<()> {
+    let line = object(value, place, &["kind", "points", "closed"])?;
+    let kind_place = format!("{place}.kind");
+    let Some(name) = required(line, place, "kind")?.as_str() else {
+        return error(kind_place, "must be a text");
+    };
+    let blocks = kind(kinds, name, &kind_place)?;
+    let points_place = format!("{place}.points");
+    let list = array(required(line, place, "points")?, &points_place)?;
+    let mut points: Vec<Point> = list.iter().enumerate().map(|(k, p)| point(p, &format!("{points_place}[{k}]"))).collect::<Result<_>>()?;
+    if points.len() < 2 {
+        return error(points_place, "must have 2 points or more");
+    }
+    let closed = match line.get("closed") {
+        None => false,
+        Some(Value::Bool(closed)) => *closed,
+        Some(_) => return error(format!("{place}.closed"), "must be true or false"),
+    };
+    if closed {
+        points.push(points[0]);
+    }
+    barriers.extend(points.windows(2).map(|ends| Barrier { segment: Segment { a: ends[0], b: ends[1] }, blocks }));
+    Ok(())
+}
+
+fn object<'a>(value: &'a Value, place: &str, known: &[&str]) -> Result<&'a Map<String, Value>> {
+    let Value::Object(entries) = value else {
+        return error(place, "must be an object");
+    };
+    match entries.keys().find(|key| !known.contains(&key.as_str())) {
+        Some(key) => error(place, format!("the format has no \"{key}\" here")),
+        None => Ok(entries),
+    }
+}
+
+fn required<'a>(entries: &'a Map<String, Value>, place: &str, key: &str) -> Result<&'a Value> {
+    entries.get(key).map_or_else(|| error(place, format!("\"{key}\" is missing")), Ok)
+}
+
+fn array<'a>(value: &'a Value, place: &str) -> Result<&'a Vec<Value>> {
+    value.as_array().map_or_else(|| error(place, "must be a list"), Ok)
+}
+
+/// A number in nano-units, from its decimal text: no float is between.
+fn number(value: &Value, place: &str) -> Result<i64> {
+    let text = match value {
+        Value::Number(number) => number.to_string(),
+        _ => return error(place, "must be a number"),
+    };
+    parse_nano(text.as_bytes()).map_or_else(|| error(place, "is out of range"), Ok)
+}
+
+fn point(value: &Value, place: &str) -> Result<Point> {
+    match value.as_array().map(Vec::as_slice) {
+        Some([x, y]) => Ok(Point::new(number(x, place)?, number(y, place)?).expect("each number is in range")),
+        _ => error(place, "must be [x, y]"),
+    }
+}
+
+fn moved(p: Point, dx: i64, dy: i64, place: &str) -> Result<Point> {
+    Point::new(p.x() + dx, p.y() + dy).map_or_else(|| error(place, "is out of range"), Ok)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn level(rest: &str) -> Result<Level> {
+        read(format!("{{\"format\":\"enfilade-level\",\"version\":1,\"cell_size\":1,\"kinds\":{{\"#\":{{\"sight\":\"block\",\"movement\":\"block\"}}}},{rest}}}").as_bytes())
+    }
+
+    fn fault(rest: &str) -> String {
+        level(rest).err().map_or("no error".to_string(), |e| e.to_string())
+    }
+
+    #[test]
+    fn numbers_are_exact() {
+        let found = level(r##""origin":[0.1,-0.3],"subdivide":4,"seed":[1e-9,12345678.123456789],"barriers":[{"kind":"#","points":[[0,0],[1,0],[1,1]],"closed":true}]"##).unwrap();
+        assert_eq!((found.spacing, found.grid_origin), (250_000_000, Point::new(225_000_000, -175_000_000).unwrap()));
+        assert_eq!((found.seed, found.barriers.len()), (Point::new(1, 12_345_678_123_456_789), 3));
+    }
+
+    #[test]
+    fn faults_have_a_place() {
+        assert_eq!(fault(r##""rows":["#.","#x"]"##), "rows[1], tile 1: the kind \"x\" is not in kinds");
+        assert_eq!(fault(r##""rows":["#.","#"]"##), "rows[1]: has 1 tiles, but the first row has 2; each row must have the same number, 1 or more");
+        assert_eq!(fault(r##""barriers":[{"kind":"#","points":[[0,0],[1]]}]"##), "barriers[0].points[1]: must be [x, y]");
+        assert_eq!(fault(r##""rows":["."],"subdivide":3"##), "subdivide: cell_size / (2 · subdivide) must have at most 9 decimal places");
+        assert_eq!(fault(r##""row":["."]"##), "the format has no \"row\" here");
+        assert_eq!(fault(r##""rows":[]"##), "rows: must have a row");
+        assert_eq!(fault(r##""seed":[0,0]"##), "the level has no barrier, and no tile that differs from the outside");
+        assert!(read(b"{").err().unwrap().to_string().starts_with("the file is not JSON"));
+        assert_eq!(read(b"{\"format\":\"enfilade-level\",\"version\":2}").err().unwrap().place, "version");
+    }
+}

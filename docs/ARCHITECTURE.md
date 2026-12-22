@@ -5,11 +5,13 @@ This document uses ASD-STE100 Simplified Technical English where possible.
 ## Parts
 
 ```
-enfilade-cli          arguments, files, tables (CSV, GeoJSON), messages
-      |
-enfilade-plan         from a plan to a graph: 2D, exact integers
-      |
-enfilade              graphs and their measures: no geometry, no files
+enfilade-cli                 arguments, files, tables (CSV, GeoJSON), messages
+   |            \
+   |         enfilade-level  from a level file to barriers
+   |            /
+enfilade-plan                from walls or barriers to a graph: 2D, exact integers
+   |
+enfilade                     graphs and their measures: no geometry, no files
 ```
 
 A part uses only the parts below it.
@@ -25,15 +27,18 @@ A part uses only the parts below it.
 | `enfilade-plan` | `geometry`, `exact`, `number` | points, exact tests, fractions, decimal numbers |
 | | `dxf` | walls from a DXF drawing |
 | | `sight` | lines of sight, with a tree of boxes over the walls |
-| | `grid`, `vga` | grid, flood fill, visibility graph |
+| | `barrier` | what an obstacle blocks: sight, movement, or both |
+| | `grid`, `vga` | grid, flood fill, visibility graph and permeability graph |
 | | `metric`, `angular` | the costs in the plane for the searches of `weighted` |
 | | `axial` | corners and pieces of wall, the all-line map, the fewest-line map, drawn maps |
+| `enfilade-level` | `json` | the level format: each fault is an error with its place |
+| | `tiles` | barriers from the sides of tiles |
 
 ## Where to extend
 
 | To add | Do this |
 |---|---|
-| another file format | make `Segment`s from it, as `dxf` does |
+| another file format | make `Segment`s from it, as `dxf` does, or a `Level`, as `json` does |
 | another kind of space (3D, a hexagonal grid, rooms and doors) | write the test "does u see v" and call `Graph::from_links`, or list the edges for `Graph::from_edges`. The crate documentation of `enfilade` has a 3D example, which is also a test |
 | another cost of movement | `EdgeData` with a value for each directed edge; then `shortest_lengths` or `least_turns` |
 | another measure from the depths | `DepthMeasures::from_level_counts`, and a column in `add_measures` of the CLI |
@@ -52,7 +57,7 @@ After each change, run `cargo test --release` and `python3 tests/run.py`.
 
 ## Not done
 
-- Game levels, and sight apart from movement: see the proposal in [design/LEVELS.md](design/LEVELS.md).
+- Levels from Tiled, LDtk and engines, and layers of a DXF plan that block only one of the two: see [design/LEVELS.md](design/LEVELS.md).
 - An axial map takes a look at each piece of wall for each line that it extends, and compares each pair of lines.
 - `--metric` and `--angular` do not work with `--merge`, as in the original.
 - Arcs are read as straight lines, as in the original.

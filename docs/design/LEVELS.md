@@ -1,6 +1,6 @@
 # Design: game levels, and sight apart from movement
 
-Status: **proposed, not implemented** (2026-12-22). This document uses ASD-STE100 Simplified Technical English where possible.
+Status: **steps 1 and 2 of section 6 are done** (2026-12-22); [SPEC.md](../SPEC.md), section 4.6, has the final rules. The other steps are proposals. This document uses ASD-STE100 Simplified Technical English where possible.
 
 ## 1. Aim
 
@@ -51,7 +51,7 @@ If all barriers block both, the two graphs are equal, and are the graph of today
 | the present columns, step depth | sight |
 | the same measures with the prefix `move_` | movement |
 | `--metric`, `--angular` | movement: a path must be one that can be walked. (For a DXF plan the two graphs are equal, so nothing changes) |
-| `axial` | `--by sight` (default) or `--by movement`. The sources that we have do not tell which barriers bound an axial line when the two differ |
+| `axial` (not done) | `--by sight` (default) or `--by movement`. The sources that we have do not tell which barriers bound an axial line when the two differ |
 
 **Limit.** A place that can be seen and never reached (an island in a lava pool) is not a point, so this stage does not find it. Varoudis and Psarra (2014)
 give such places a vertex with directed edges. That needs a directed graph; it is a later stage.
@@ -94,8 +94,8 @@ Rules:
 1. `rows[r][c]` is the tile from `origin + (c, r) · cell_size` to `origin + (c + 1, r + 1) · cell_size`. So y goes down if the picture is read from the top,
    as in tile editors. The measures do not depend on this. `.` is open for both; it is the only kind that needs no entry.
 2. The outside of the tiles blocks both.
-3. A tile becomes barriers on its sides. A side between two tiles that block the same thing is left out; the result is the same and the search is faster.
-4. The points are at the centres of the tiles. `"subdivide": n` makes n × n points in each tile. The grid thus needs an origin; `Grid` has none now.
+3. A tile becomes barriers on its sides. A side between two tiles that block the same (sight and movement alike) is left out, so an area of equal tiles acts by its outline.
+4. The points are at the centres of the tiles. `"subdivide": n` makes n × n points in each tile.
 5. A character with no entry in `kinds`, rows of different length, or an unknown `version` is an error with its place. Nothing is guessed.
 6. Numbers are read as decimal text into nano-units, as in DXF, not through floats.
 
@@ -130,7 +130,7 @@ The exporters are a later stage. Section 4.1 must be stable first. Before that s
 
 ## 5. Output
 
-`enfilade level LEVEL OUT_CSV [SEED_X SEED_Y] [options of plan]`
+`enfilade level LEVEL OUT_CSV [--seed X Y] [options of plan]`
 
 - The columns of `plan`, on the sight graph.
 - `move_node_count`, `move_total_depth`, ... `move_controllability`: the same measures on the movement graph.
@@ -146,8 +146,8 @@ What they mean for players is not tested by any source here.
 
 | Step | Result | Test |
 |---|---|---|
-| 1 | `Blocks`, `Barrier`, two graphs, `Grid` with an origin | all present tests; a barrier that blocks both gives equal graphs |
-| 2 | neutral format, `level` command | small levels with results worked out by hand: a pool (sight only), a curtain (movement only); tiles against the same plan in DXF |
+| 1 (done) | `Blocks`, `Barrier`, two graphs, `Grid` with an origin | all present tests; a barrier that blocks both gives equal graphs |
+| 2 (done) | neutral format, `level` command | small levels with results worked out by hand: a pool (sight only), a curtain (movement only); tiles against the same plan in DXF |
 | 3 | layer options for DXF | the same level as DXF and as tiles gives the same measures |
 | 4 | Tiled, then LDtk | a real level from the owner; the same level in the neutral format |
 | 5 | exporters for the engines | later |

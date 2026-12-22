@@ -1,0 +1,29 @@
+{
+ "format": "enfilade-level",
+ "version": 1,
+ "cell_size": 1,
+ "kinds": {
+  "#": {
+   "sight": "block",
+   "movement": "block"
+  },
+  "~": {
+   "sight": "open",
+   "movement": "block"
+  },
+  "%": {
+   "sight": "block",
+   "movement": "open"
+  }
+ },
+ "rows": [
+  "....",
+  ".##.",
+  ".##.",
+  "...."
+ ],
+ "seed": [
+  1.5,
+  1.5
+ ]
+}

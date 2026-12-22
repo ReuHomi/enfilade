@@ -17,18 +17,20 @@ pub struct MetricMeasures {
     pub second_moment: u128,
 }
 
-/// The measures of each vertex of a graph whose vertices are at `points`. An edge costs the distance
-/// between its two points, rounded to one nano-unit. Panics if there is not a point for each vertex.
-pub fn metric_measures(graph: &Graph, points: &[Point]) -> Vec<MetricMeasures> {
-    assert_eq!(graph.vertex_count(), points.len());
-    let edges = EdgeData::new(graph, |u, v| Some(length(points[u], points[v]))).expect("each length is given");
+/// The measures of each vertex of two graphs whose vertices are at `points`. The paths go along the edges of
+/// `movement`, which cost the distance between their two points, rounded to one nano-unit; the visible points
+/// are the neighbours in `sight`. (For a plan of walls the two are the same graph.) Panics if there is not a point
+/// for each vertex.
+pub fn metric_measures(movement: &Graph, sight: &Graph, points: &[Point]) -> Vec<MetricMeasures> {
+    assert_eq!((movement.vertex_count(), sight.vertex_count()), (points.len(), points.len()));
+    let edges = EdgeData::new(movement, |u, v| Some(length(points[u], points[v]))).expect("each length is given");
     parallel_map(
         points.len(),
         || (),
         |_, v| {
             let paths = shortest_lengths(&edges, v);
             let reached = || paths.iter().zip(points).filter_map(|(path, p)| path.map(|path| (path, p)));
-            let visible = || graph.neighbours(v).iter().map(|&w| points[w as usize]);
+            let visible = || sight.neighbours(v).iter().map(|&w| points[w as usize]);
             MetricMeasures {
                 node_count: reached().count() as u64,
                 total_shortest_path: reached().map(|(path, _)| path as u128).sum(),
@@ -65,7 +67,7 @@ mod tests {
     fn a_path_round_a_corner() {
         let p = |x, y| Point::new(x, y).unwrap();
         let graph = Graph::from_edges(4, &[0, 1, 1, 2]).unwrap();
-        let rows = metric_measures(&graph, &[p(0, 0), p(30, 0), p(30, 40), p(0, 90)]);
+        let rows = metric_measures(&graph, &graph, &[p(0, 0), p(30, 0), p(30, 40), p(0, 90)]);
         assert_eq!((rows[0].node_count, rows[0].total_shortest_path, rows[0].total_straight_line), (3, 100, 80));
         assert_eq!((rows[1].first_moment, rows[1].second_moment, rows[1].mean_shortest_path()), (70, 2500, Some(35)));
         assert_eq!((rows[3].node_count, rows[3].mean_shortest_path()), (1, None));

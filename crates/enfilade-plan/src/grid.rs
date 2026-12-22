@@ -3,10 +3,12 @@
 use crate::geometry::{Bounds, LIMIT, Point, Segment, squared_length};
 use crate::sight::Sight;
 
-/// A square grid of cells. The centre of cell (i, j) is (i·spacing, j·spacing), as in depthmapX.
+/// A square grid of cells. The centre of cell (i, j) is origin + (i·spacing, j·spacing). For a plan the origin is
+/// (0, 0), as in depthmapX.
 /// Cells are numbered row by row from (i0, j0).
 #[derive(Clone, Debug)]
 pub struct Grid {
+    origin: Point,
     spacing: i64,
     i0: i64,
     j0: i64,
@@ -23,21 +25,26 @@ impl Grid {
     /// A grid with one free cell or more around the walls on each side. None if there is no wall, if the
     /// spacing is not positive, or if the grid would have more than 65536 cells on a side.
     pub fn around(walls: &[Segment], spacing: i64) -> Option<Grid> {
+        Grid::around_from(Point::new(0, 0)?, walls, spacing)
+    }
+
+    /// As `around`, with a cell centre at `origin`.
+    pub fn around_from(origin: Point, walls: &[Segment], spacing: i64) -> Option<Grid> {
         if spacing <= 0 {
             return None;
         }
         let bounds = walls.iter().map(|w| Bounds::of(w.a, w.b)).reduce(Bounds::join)?;
         // The first cell and the number of cells for one axis.
-        let axis = |low: i64, high: i64| {
-            let first = low.div_euclid(spacing) - 1;
-            let count = high.div_euclid(spacing) + 2 - first + 1;
+        let axis = |origin: i64, low: i64, high: i64| {
+            let first = (low - origin).div_euclid(spacing) - 1;
+            let count = (high - origin).div_euclid(spacing) + 2 - first + 1;
             (count <= MOST && first > -LIMIT).then_some((first, count as usize))
         };
-        let (i0, width) = axis(bounds.low.x(), bounds.high.x())?;
-        let (j0, height) = axis(bounds.low.y(), bounds.high.y())?;
+        let (i0, width) = axis(origin.x(), bounds.low.x(), bounds.high.x())?;
+        let (j0, height) = axis(origin.y(), bounds.low.y(), bounds.high.y())?;
         // Only a 32-bit platform can fail here.
         width.checked_mul(height)?;
-        Some(Grid { spacing, i0, j0, width, height })
+        Some(Grid { origin, spacing, i0, j0, width, height })
     }
 
     pub fn spacing(&self) -> i64 {
@@ -55,13 +62,13 @@ impl Grid {
         }
         let i = self.i0 + (k % self.width) as i64;
         let j = self.j0 + (k / self.width) as i64;
-        Point::new(i.checked_mul(self.spacing)?, j.checked_mul(self.spacing)?)
+        Point::new(i.checked_mul(self.spacing)?.checked_add(self.origin.x())?, j.checked_mul(self.spacing)?.checked_add(self.origin.y())?)
     }
 
     /// The cell whose centre is nearest to p (ties go up), or None if it is outside the grid.
     pub fn cell_at(&self, p: Point) -> Option<usize> {
         let nearest = |c: i64| Some(c.checked_add(self.spacing / 2)?.div_euclid(self.spacing));
-        self.cell(nearest(p.x())? - self.i0, nearest(p.y())? - self.j0)
+        self.cell(nearest(p.x() - self.origin.x())? - self.i0, nearest(p.y() - self.origin.y())? - self.j0)
     }
 
     /// The cell in this column and row, or None if it is outside the grid.
@@ -144,8 +151,11 @@ mod tests {
     fn cells_and_centres_agree() {
         let walls = outline(&[(-3.0, -2.0), (4.0, -2.0), (4.0, 5.0)]);
         let grid = Grid::around(&walls, 700_000_000).unwrap();
-        for k in 0..grid.cell_count() {
-            assert_eq!(grid.cell_at(grid.centre(k).unwrap()), Some(k));
+        let moved = Grid::around_from(at(0.35, -70.1), &walls, 700_000_000).unwrap();
+        for grid in [grid, moved] {
+            for k in 0..grid.cell_count() {
+                assert_eq!(grid.cell_at(grid.centre(k).unwrap()), Some(k));
+            }
         }
         assert!(Grid::around(&walls, 0).is_none() && Grid::around(&walls, 1).is_none() && Grid::around(&[], 1).is_none());
     }

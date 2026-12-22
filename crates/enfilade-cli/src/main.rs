@@ -8,9 +8,10 @@
 mod args;
 mod table;
 
-use args::{AxialArgs, Command, PlanArgs};
+use args::{AxialArgs, Command, LevelArgs, MapArgs, PlanArgs};
 use enfilade::{Graph, VertexMeasures, choice, merge, normalised_choice};
-use enfilade_plan::{AllLines, AxialMap, Drawing, Point, VisibilityMap, angular, format_nano, format_scaled, metric, parse_nano, read_dxf};
+use enfilade_level::Level;
+use enfilade_plan::{AllLines, AxialMap, Drawing, Point, VgaError, VisibilityMap, angular, format_nano, format_scaled, metric, parse_nano, read_dxf};
 use std::fs;
 use std::process::ExitCode;
 use table::{Shape, Table, cell};
@@ -41,6 +42,7 @@ fn run() -> Result<(), Failure> {
     match args::parse(std::env::args().skip(1)).map_err(Failure::BadInput)? {
         Command::Edges { input, output, sources } => run_edges(&input, &output, sources),
         Command::Plan(plan) => run_plan(&plan),
+        Command::Level(level) => run_level(&level),
         Command::Axial(axial) => run_axial(axial),
     }
 }
@@ -65,42 +67,74 @@ fn run_edges(input: &str, output: &str, sources: Option<Vec<usize>>) -> Result<(
     let depths = sources.map(|s| graph.depths_from(&s)).transpose().map_err(|_| bad_input("a source is not a vertex"))?;
     let mut table = Table::new(n);
     table.add(["index"], |v| [v.to_string()]);
-    add_measures(&mut table, &graph.analyse(&[]));
-    add_step_depth(&mut table, depths);
+    add_measures(&mut table, "", &graph.analyse(&[]));
+    add_step_depth(&mut table, "", depths);
     write(output, &table.csv())
 }
 
 /// Visibility graph analysis of a plan.
 fn run_plan(args: &PlanArgs) -> Result<(), Failure> {
     let drawing = read_drawing(&args.input)?;
-    let map = VisibilityMap::new(&drawing.walls, args.spacing, args.seed).map_err(bad_input)?;
+    let map = VisibilityMap::of_walls(&drawing.walls, args.spacing, args.seed).map_err(bad_input)?;
+    run_map(&map, &args.map, false)
+}
+
+/// Visibility and permeability graph analysis of a game level.
+fn run_level(args: &LevelArgs) -> Result<(), Failure> {
+    let level = Level::from_json(&read(&args.input, "cannot read the level file")?).map_err(bad_input)?;
+    let seed = args.seed.or(level.seed).ok_or_else(|| bad_input("the level file has no seed: give one with --seed X Y"))?;
+    if level.tile_at(seed).movement {
+        return Err(bad_input("the seed is in a tile that blocks movement, or outside the tiles"));
+    }
+    let grid = level.grid().ok_or_else(|| bad_input("the level may have at most 65536 × 65536 points"))?;
+    let map = VisibilityMap::new(&level.barriers, grid, seed).map_err(|error| {
+        bad_input(if error == VgaError::BadSeed {
+            "the seed is outside the level, or it is on a barrier or has no point near it".to_string()
+        } else {
+            error.to_string()
+        })
+    })?;
+    run_map(&map, &args.map, true)
+}
+
+/// Writes the measures of a map. With `both`, there are columns for the movement graph too.
+fn run_map(map: &VisibilityMap, args: &MapArgs, both: bool) -> Result<(), Failure> {
     if map.leaves_plan() {
         note("the filled space goes out of the plan, through a gap in the walls or from a seed point outside them");
     }
     let mut links = Vec::new();
     for file in &args.merge {
-        links.extend(read_links(file, &map)?);
+        links.extend(read_links(file, map)?);
     }
     if (args.metric || args.angular.is_some()) && !links.is_empty() {
         return Err(bad_input("--metric and --angular with --merge are not supported yet"));
     }
-    let merged = (!links.is_empty()).then(|| merge(&map.graph, &links)).transpose().map_err(bad_input)?;
-    let depths = args.sources.as_ref().map(|sources| match &merged {
-        Some(merged) => merged.depths_from(sources),
-        None => map.graph.depths_from(sources),
-    });
-    let depths = depths.transpose().map_err(|_| bad_input("a source is not a vertex"))?;
-    let rows = match &merged {
-        Some(merged) => merged.analyse(&map.graph, &[]),
-        None => map.graph.analyse(&[]),
-    };
 
     let mut table = Table::new(map.points.len());
     table.add(["x", "y", "index"], |v| [format_nano(map.points[v].x()), format_nano(map.points[v].y()), v.to_string()]);
-    add_measures(&mut table, &rows);
-    add_step_depth(&mut table, depths);
+    let graphs = [("", &map.sight), ("move_", map.movement())];
+    for (prefix, graph) in graphs.into_iter().take(if both { 2 } else { 1 }) {
+        let merged = (!links.is_empty()).then(|| merge(graph, &links)).transpose().map_err(bad_input)?;
+        let depths = args.sources.as_ref().map(|sources| match &merged {
+            Some(merged) => merged.depths_from(sources),
+            None => graph.depths_from(sources),
+        });
+        let depths = depths.transpose().map_err(|_| bad_input("a source is not a vertex"))?;
+        let rows = match &merged {
+            Some(merged) => merged.analyse(graph, &[]),
+            None => graph.analyse(&[]),
+        };
+        add_measures(&mut table, prefix, &rows);
+        add_step_depth(&mut table, prefix, depths);
+    }
+    if both {
+        let (sight, movement) = (&map.sight, map.movement());
+        table.add(["seen_not_walked", "walked_not_seen"], |v| {
+            [sight.neighbours_not_in(movement, v).to_string(), movement.neighbours_not_in(sight, v).to_string()]
+        });
+    }
     if let Some(search) = args.angular {
-        let rows = angular::angular_measures(&map.graph, &map.points, search);
+        let rows = angular::angular_measures(map.movement(), &map.points, search);
         table.add(["angular_node_count", "angular_total_depth", "angular_mean_depth"], |v| {
             let row = rows.as_ref().map(|rows| rows[v]);
             // The depth of a point that reaches no other one is not defined.
@@ -109,7 +143,7 @@ fn run_plan(args: &PlanArgs) -> Result<(), Failure> {
         });
     }
     if args.metric {
-        let rows = metric::metric_measures(&map.graph, &map.points);
+        let rows = metric::metric_measures(map.movement(), &map.sight, &map.points);
         let columns = [
             "metric_node_count",
             "metric_mean_shortest_path_distance",
@@ -130,7 +164,7 @@ fn run_plan(args: &PlanArgs) -> Result<(), Failure> {
         });
     }
     if let Some(file) = &args.geojson {
-        write(file, &table.geojson(|v| Shape::Square { centre: map.points[v], half: args.spacing / 2 }))?;
+        write(file, &table.geojson(|v| Shape::Square { centre: map.points[v], half: map.grid.spacing() / 2 }))?;
     }
     write(&args.output, &table.csv())
 }
@@ -152,7 +186,7 @@ fn run_axial(args: AxialArgs) -> Result<(), Failure> {
         let [x1, y1, x2, y2] = [line.a.x(), line.a.y(), line.b.x(), line.b.y()].map(format_nano);
         [v.to_string(), x1, y1, x2, y2, format_scaled(enfilade_plan::length(line.a, line.b) as u128, 9)]
     });
-    add_measures(&mut table, &rows);
+    add_measures(&mut table, "", &rows);
     table.add(["choice", "choice_norm"], |v| [choices[v].to_string(), cell(normalised_choice(choices[v], n))]);
     let local = ["node_count", "total_depth", "mean_depth", "ra", "rra", "integration_hh"].map(|name| format!("{name}_r{}", args.radius));
     table.add(local.each_ref().map(String::as_str), |v| {
@@ -184,9 +218,11 @@ fn axial_map_of_plan(drawing: &Drawing, seed: Point, fewest: bool) -> Result<Axi
     (if fewest { all.fewest() } else { all.all() }).map_err(|error| Failure::Other(error.to_string()))
 }
 
-fn add_measures(table: &mut Table, rows: &[VertexMeasures]) {
+/// `prefix` goes before the name of each column.
+fn add_measures(table: &mut Table, prefix: &str, rows: &[VertexMeasures]) {
     let global = ["node_count", "total_depth", "mean_depth", "mean_shortest_path", "ra", "rra", "integration_hh"];
-    table.add(global, |v| {
+    let global = global.map(|name| format!("{prefix}{name}"));
+    table.add(global.each_ref().map(String::as_str), |v| {
         let m = rows[v].global;
         [
             m.node_count.to_string(),
@@ -198,15 +234,16 @@ fn add_measures(table: &mut Table, rows: &[VertexMeasures]) {
             cell(m.integration_hh),
         ]
     });
-    table.add(["connectivity", "clustering_coefficient", "control", "controllability"], |v| {
+    let local = ["connectivity", "clustering_coefficient", "control", "controllability"].map(|name| format!("{prefix}{name}"));
+    table.add(local.each_ref().map(String::as_str), |v| {
         let m = rows[v].local;
         [m.connectivity.to_string(), cell(m.clustering_coefficient), cell(m.control), cell(m.controllability)]
     });
 }
 
-fn add_step_depth(table: &mut Table, depths: Option<Vec<Option<u32>>>) {
+fn add_step_depth(table: &mut Table, prefix: &str, depths: Option<Vec<Option<u32>>>) {
     if let Some(depths) = depths {
-        table.add(["step_depth"], |v| [cell(depths[v])]);
+        table.add([format!("{prefix}step_depth").as_str()], |v| [cell(depths[v])]);
     }
 }
 

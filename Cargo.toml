@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/enfilade", "crates/enfilade-plan", "crates/enfilade-cli"]
+members = ["crates/enfilade", "crates/enfilade-plan", "crates/enfilade-level", "crates/enfilade-cli"]
 resolver = "3"
 
 [workspace.package]
@@ -14,8 +14,11 @@ publish = false
 [workspace.dependencies]
 enfilade = { path = "crates/enfilade" }
 enfilade-plan = { path = "crates/enfilade-plan" }
+enfilade-level = { path = "crates/enfilade-level" }
 # Correctly rounded atan2 and log2: the same result on each platform (docs/PORT.md).
 core-math = "1.4.0"
+# arbitrary_precision keeps the text of a number, so coordinates stay exact.
+serde_json = { version = "1", features = ["arbitrary_precision"] }
 
 # The Rattle original is proved free of overflow. Here an overflow must stop the program, not wrap.
 [profile.release]

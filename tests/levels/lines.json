@@ -1,0 +1,69 @@
+{
+ "format": "enfilade-level",
+ "version": 1,
+ "cell_size": 1,
+ "kinds": {
+  "#": {
+   "sight": "block",
+   "movement": "block"
+  },
+  "~": {
+   "sight": "open",
+   "movement": "block"
+  },
+  "%": {
+   "sight": "block",
+   "movement": "open"
+  }
+ },
+ "barriers": [
+  {
+   "kind": "#",
+   "points": [
+    [
+     0,
+     0
+    ],
+    [
+     3,
+     0
+    ],
+    [
+     3,
+     3
+    ],
+    [
+     0,
+     3
+    ]
+   ],
+   "closed": true
+  },
+  {
+   "kind": "~",
+   "points": [
+    [
+     1,
+     1
+    ],
+    [
+     2,
+     1
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     1,
+     2
+    ]
+   ],
+   "closed": true
+  }
+ ],
+ "seed": [
+  0.5,
+  0.5
+ ]
+}

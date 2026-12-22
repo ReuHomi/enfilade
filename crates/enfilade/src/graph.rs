@@ -147,6 +147,13 @@ impl Graph {
         self.targets[e] as usize
     }
 
+    /// The number of neighbours of v that are not its neighbours in `other`, a graph on the same vertices.
+    pub fn neighbours_not_in(&self, other: &Graph, v: usize) -> usize {
+        let mut there = other.neighbours(v).to_vec();
+        there.sort_unstable();
+        self.neighbours(v).iter().filter(|w| there.binary_search(w).is_err()).count()
+    }
+
     /// The part of the graph that holds the vertices in `kept`, numbered in the order of `kept`.
     pub fn induced(&self, kept: &[usize]) -> Result<Graph, GraphError> {
         let mut number = vec![u32::MAX; self.vertex_count()];

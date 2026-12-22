@@ -6,12 +6,14 @@ use enfilade_plan::{Point, parse_nano};
 pub const USAGE: &str = "\
 usage: enfilade EDGES OUT_CSV [--sources A,B,...]
        enfilade plan PLAN_DXF GRID SEED_X SEED_Y OUT_CSV [--sources A,B,...] [--merge LINKS] [--geojson OUT_GEOJSON] [--metric] [--angular | --angular-exact]
+       enfilade level LEVEL_JSON OUT_CSV [--seed X Y] [--sources A,B,...] [--merge LINKS] [--geojson OUT_GEOJSON] [--metric] [--angular | --angular-exact]
        enfilade axial PLAN_DXF SEED_X SEED_Y OUT_CSV [--fewest] [--radius R] [--geojson OUT_GEOJSON]
        enfilade axial-drawn AXIAL_DXF OUT_CSV [--radius R] [--geojson OUT_GEOJSON]";
 
 pub enum Command {
     Edges { input: String, output: String, sources: Option<Vec<usize>> },
     Plan(PlanArgs),
+    Level(LevelArgs),
     Axial(AxialArgs),
 }
 
@@ -19,6 +21,19 @@ pub struct PlanArgs {
     pub input: String,
     pub spacing: i64,
     pub seed: Point,
+    pub map: MapArgs,
+}
+
+pub struct LevelArgs {
+    pub input: String,
+    /// In place of the seed in the file.
+    pub seed: Option<Point>,
+    pub map: MapArgs,
+}
+
+/// The output of a visibility map, and its options.
+#[derive(Default)]
+pub struct MapArgs {
     pub output: String,
     pub sources: Option<Vec<usize>>,
     /// Files of merge links.
@@ -62,6 +77,7 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
     let first = args.next()?;
     match first.as_str() {
         "plan" => parse_plan(args).map(Command::Plan),
+        "level" => parse_level(args).map(Command::Level),
         "axial" => parse_axial(args, false).map(Command::Axial),
         "axial-drawn" => parse_axial(args, true).map(Command::Axial),
         _ => {
@@ -85,20 +101,39 @@ fn parse_plan(mut args: Args<impl Iterator<Item = String>>) -> Result<PlanArgs, 
     let bad_number = "GRID, SEED_X and SEED_Y must be decimal numbers";
     let spacing = decimal(&grid, bad_number)?;
     let seed = args.seed(bad_number)?;
-    let output = args.next()?;
-    let mut plan = PlanArgs { input, spacing, seed, output, sources: None, merge: Vec::new(), geojson: None, metric: false, angular: None };
+    let mut map = MapArgs { output: args.next()?, ..MapArgs::default() };
+    while let Some(flag) = args.0.next() {
+        map.option(&flag, &mut args)?;
+    }
+    Ok(PlanArgs { input, spacing, seed, map })
+}
+
+fn parse_level(mut args: Args<impl Iterator<Item = String>>) -> Result<LevelArgs, String> {
+    let input = args.next()?;
+    let mut map = MapArgs { output: args.next()?, ..MapArgs::default() };
+    let mut seed = None;
     while let Some(flag) = args.0.next() {
         match flag.as_str() {
-            "--sources" => plan.sources = args.sources()?,
-            "--merge" => plan.merge.push(args.next()?),
-            "--geojson" => plan.geojson = Some(args.next()?),
-            "--metric" => plan.metric = true,
-            "--angular" => plan.angular = Some(TurnSearch::BestArrival),
-            "--angular-exact" => plan.angular = Some(TurnSearch::Exact),
-            _ => return Err(USAGE.to_string()),
+            "--seed" => seed = Some(args.seed("the seed must be two decimal numbers")?),
+            _ => map.option(&flag, &mut args)?,
         }
     }
-    Ok(plan)
+    Ok(LevelArgs { input, seed, map })
+}
+
+impl MapArgs {
+    fn option(&mut self, flag: &str, args: &mut Args<impl Iterator<Item = String>>) -> Result<(), String> {
+        match flag {
+            "--sources" => self.sources = args.sources()?,
+            "--merge" => self.merge.push(args.next()?),
+            "--geojson" => self.geojson = Some(args.next()?),
+            "--metric" => self.metric = true,
+            "--angular" => self.angular = Some(TurnSearch::BestArrival),
+            "--angular-exact" => self.angular = Some(TurnSearch::Exact),
+            _ => return Err(USAGE.to_string()),
+        }
+        Ok(())
+    }
 }
 
 fn parse_axial(mut args: Args<impl Iterator<Item = String>>, drawn: bool) -> Result<AxialArgs, String> {
