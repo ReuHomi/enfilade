@@ -3,7 +3,7 @@
 This document uses ASD-STE100 Simplified Technical English where possible.
 
 enfilade is a port of [spacedepth](https://github.com/ReuHomi/spacedepth) v0.5.1 (commit `c25df83`), which is written in Rattle.
-The aim: the same input files give the same output files, the same notes and the same exit status.
+The aim: the same input files give the same output files, the same exit status, and notes for the same things.
 Only the name is different: the program is `enfilade`, and its messages start with `enfilade:`.
 The work had two stages.
 
@@ -38,6 +38,7 @@ These differences remain, all for faulty or unusual input:
 3. A merge link can go to a space that the seed does not reach ([SPEC.md](SPEC.md), section 4.2, rule 6). The original gives an error.
 4. With `--metric`, a path of 18446744073 units or more is an error. The original gives a value that is too small.
 5. With `--angular`, a note tells that two linked points are too far apart (9007199 units or more). The original leaves the columns empty without a note.
+6. The words of the messages are different ([ARCHITECTURE.md](ARCHITECTURE.md), "Messages"), and there is a note before a grid of more than 50000 cells.
 
 Time (4 processor cores, one run each):
 

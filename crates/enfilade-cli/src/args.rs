@@ -1,12 +1,13 @@
 //! The command line.
 
+use crate::message::Message;
 use enfilade::TurnSearch;
 use enfilade_plan::{Point, parse_nano};
 
 pub const USAGE: &str = "\
 usage: enfilade EDGES OUT_CSV [--sources A,B,...]
-       enfilade plan PLAN_DXF GRID SEED_X SEED_Y OUT_CSV [--sources A,B,...] [--merge LINKS] [--geojson OUT_GEOJSON] [--metric] [--angular | --angular-exact]
-       enfilade level LEVEL_JSON OUT_CSV [--seed X Y] [--sources A,B,...] [--merge LINKS] [--geojson OUT_GEOJSON] [--metric] [--angular | --angular-exact]
+       enfilade plan PLAN_DXF SPACING SEED_X SEED_Y OUT_CSV [--sources A,B,...] [--merge MERGE_LINKS] [--geojson OUT_GEOJSON] [--metric] [--angular | --angular-exact]
+       enfilade level LEVEL_JSON OUT_CSV [--seed SEED_X SEED_Y] [--sources A,B,...] [--merge MERGE_LINKS] [--geojson OUT_GEOJSON] [--metric] [--angular | --angular-exact]
        enfilade axial PLAN_DXF SEED_X SEED_Y OUT_CSV [--fewest] [--radius R] [--geojson OUT_GEOJSON]
        enfilade axial-drawn AXIAL_DXF OUT_CSV [--radius R] [--geojson OUT_GEOJSON]";
 
@@ -37,7 +38,7 @@ pub struct MapArgs {
     pub output: String,
     pub sources: Option<Vec<usize>>,
     /// Files of merge links.
-    pub merge: Vec<String>,
+    pub merge_files: Vec<String>,
     pub geojson: Option<String>,
     pub metric: bool,
     pub angular: Option<TurnSearch>,
@@ -53,26 +54,41 @@ pub struct AxialArgs {
     pub geojson: Option<String>,
 }
 
-/// The rest of the arguments. The errors are messages for the user.
+/// The rest of the arguments.
 struct Args<I>(I);
 
 impl<I: Iterator<Item = String>> Args<I> {
-    fn next(&mut self) -> Result<String, String> {
-        self.0.next().ok_or_else(|| USAGE.to_string())
+    fn next(&mut self) -> Result<String, Message> {
+        self.0.next().ok_or_else(|| bad_usage("an argument is missing"))
     }
 
-    fn seed(&mut self, bad_number: &str) -> Result<Point, String> {
-        let (x, y) = (self.next()?, self.next()?);
-        Ok(Point::new(decimal(&x, bad_number)?, decimal(&y, bad_number)?).ok_or("the seed point is out of range")?)
+    /// A number from the argument that the usage calls `name`.
+    fn decimal(&mut self, name: &str) -> Result<i64, Message> {
+        parse_nano(self.next()?.as_bytes()).ok_or_else(|| Message::new("must be a decimal number in range").at(name))
     }
 
-    fn sources(&mut self) -> Result<Option<Vec<usize>>, String> {
-        let list = whole_numbers(self.next()?.replace(',', " ").as_bytes()).ok_or(USAGE)?;
+    fn seed(&mut self) -> Result<Point, Message> {
+        let (x, y) = (self.decimal("SEED_X")?, self.decimal("SEED_Y")?);
+        Ok(Point::new(x, y).expect("each number is in range"))
+    }
+
+    fn sources(&mut self) -> Result<Option<Vec<usize>>, Message> {
+        let list = whole_numbers(self.next()?.replace(',', " ").as_bytes());
+        let list = list.ok_or_else(|| Message::new("must be whole numbers with commas between them").at("--sources"))?;
         Ok(Some(list.into_iter().map(|v| v as usize).collect()))
     }
 }
 
-pub fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
+/// A fault in the form of the command, with all the forms that there are.
+fn bad_usage(problem: impl std::fmt::Display) -> Message {
+    Message::new(problem).help(USAGE)
+}
+
+fn unknown(argument: &str) -> Message {
+    bad_usage("is not an argument here").at(argument)
+}
+
+pub fn parse(args: impl Iterator<Item = String>) -> Result<Command, Message> {
     let mut args = Args(args);
     let first = args.next()?;
     match first.as_str() {
@@ -85,22 +101,20 @@ pub fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
             let sources = match args.0.next().as_deref() {
                 None => None,
                 Some("--sources") => args.sources()?,
-                Some(_) => return Err(USAGE.to_string()),
+                Some(other) => return Err(unknown(other)),
             };
-            if args.0.next().is_some() {
-                return Err(USAGE.to_string());
+            if let Some(other) = args.0.next() {
+                return Err(unknown(&other));
             }
             Ok(Command::Edges { input: first, output, sources })
         }
     }
 }
 
-fn parse_plan(mut args: Args<impl Iterator<Item = String>>) -> Result<PlanArgs, String> {
+fn parse_plan(mut args: Args<impl Iterator<Item = String>>) -> Result<PlanArgs, Message> {
     let input = args.next()?;
-    let grid = args.next()?;
-    let bad_number = "GRID, SEED_X and SEED_Y must be decimal numbers";
-    let spacing = decimal(&grid, bad_number)?;
-    let seed = args.seed(bad_number)?;
+    let spacing = args.decimal("SPACING")?;
+    let seed = args.seed()?;
     let mut map = MapArgs { output: args.next()?, ..MapArgs::default() };
     while let Some(flag) = args.0.next() {
         map.option(&flag, &mut args)?;
@@ -108,13 +122,13 @@ fn parse_plan(mut args: Args<impl Iterator<Item = String>>) -> Result<PlanArgs, 
     Ok(PlanArgs { input, spacing, seed, map })
 }
 
-fn parse_level(mut args: Args<impl Iterator<Item = String>>) -> Result<LevelArgs, String> {
+fn parse_level(mut args: Args<impl Iterator<Item = String>>) -> Result<LevelArgs, Message> {
     let input = args.next()?;
     let mut map = MapArgs { output: args.next()?, ..MapArgs::default() };
     let mut seed = None;
     while let Some(flag) = args.0.next() {
         match flag.as_str() {
-            "--seed" => seed = Some(args.seed("the seed must be two decimal numbers")?),
+            "--seed" => seed = Some(args.seed()?),
             _ => map.option(&flag, &mut args)?,
         }
     }
@@ -122,40 +136,36 @@ fn parse_level(mut args: Args<impl Iterator<Item = String>>) -> Result<LevelArgs
 }
 
 impl MapArgs {
-    fn option(&mut self, flag: &str, args: &mut Args<impl Iterator<Item = String>>) -> Result<(), String> {
+    fn option(&mut self, flag: &str, args: &mut Args<impl Iterator<Item = String>>) -> Result<(), Message> {
         match flag {
             "--sources" => self.sources = args.sources()?,
-            "--merge" => self.merge.push(args.next()?),
+            "--merge" => self.merge_files.push(args.next()?),
             "--geojson" => self.geojson = Some(args.next()?),
             "--metric" => self.metric = true,
             "--angular" => self.angular = Some(TurnSearch::BestArrival),
             "--angular-exact" => self.angular = Some(TurnSearch::Exact),
-            _ => return Err(USAGE.to_string()),
+            _ => return Err(unknown(flag)),
         }
         Ok(())
     }
 }
 
-fn parse_axial(mut args: Args<impl Iterator<Item = String>>, drawn: bool) -> Result<AxialArgs, String> {
+fn parse_axial(mut args: Args<impl Iterator<Item = String>>, drawn: bool) -> Result<AxialArgs, Message> {
     let input = args.next()?;
-    let seed = if drawn { None } else { Some(args.seed("SEED_X and SEED_Y must be decimal numbers")?) };
+    let seed = if drawn { None } else { Some(args.seed()?) };
     let mut axial = AxialArgs { input, seed, output: args.next()?, fewest: false, radius: 3, geojson: None };
     while let Some(flag) = args.0.next() {
         match flag.as_str() {
             "--fewest" if !drawn => axial.fewest = true,
             "--radius" => match whole_numbers(args.next()?.as_bytes()).as_deref() {
                 Some(&[radius]) => axial.radius = radius,
-                _ => return Err("the radius must be a whole number".to_string()),
+                _ => return Err(Message::new("must be a whole number").at("--radius")),
             },
             "--geojson" => axial.geojson = Some(args.next()?),
-            _ => return Err(USAGE.to_string()),
+            _ => return Err(unknown(&flag)),
         }
     }
     Ok(axial)
-}
-
-fn decimal(text: &str, bad_number: &str) -> Result<i64, String> {
-    parse_nano(text.as_bytes()).ok_or_else(|| bad_number.to_string())
 }
 
 /// Decimal numbers below 2^32 − 1 with white space between them. None if there is anything else.

@@ -2,13 +2,14 @@
 
 use crate::exact::{Fraction, Vector};
 use crate::geometry::{Bounds, Point, Segment, orient};
-use crate::sight::SegmentTree;
+use crate::line_test::SegmentTree;
 
 /// Corners, and pieces of wall between corners, with the pieces at each corner in counter-clockwise
 /// order. Each wall is split at each corner inside it and where another wall crosses it, overlapping
 /// pieces are kept once, and loose ends are taken away.
 ///
 /// In all methods, None means that a number is out of range.
+#[derive(Debug)]
 pub struct Arrangement {
     corners: Vec<Point>,
     /// The two corners of each piece.
@@ -22,7 +23,7 @@ pub struct Arrangement {
     /// cross there; nothing for a corner that is exact.
     rounded: Vec<Vec<usize>>,
     /// The number of pieces that were taken away because they had a loose end.
-    pub loose_pieces: usize,
+    pub loose_piece_count: usize,
 }
 
 /// Where a direction at a corner goes.
@@ -114,7 +115,7 @@ impl Arrangement {
         Some(Arrangement {
             tree: SegmentTree::new(&segments),
             pieces: kept.iter().map(|p| p.corners).collect(),
-            loose_pieces: whole - kept.len(),
+            loose_piece_count: whole - kept.len(),
             corners,
             offsets,
             headings,
@@ -430,7 +431,7 @@ mod tests {
         let cross = [Segment { a: at(-1.0, 2.0), b: at(5.0, 2.0) }, Segment { a: at(2.0, 0.0), b: at(2.0, 4.0) }];
         let plan = Arrangement::new(&[square(), cross.to_vec()].concat()).unwrap();
         // Four corners of the square, four on its sides, one in the middle, and the two loose ends.
-        assert_eq!((plan.corner_count(), plan.pieces.len(), plan.loose_pieces), (11, 12, 2));
+        assert_eq!((plan.corner_count(), plan.pieces.len(), plan.loose_piece_count), (11, 12, 2));
         let middle = plan.corners.binary_search(&at(2.0, 2.0)).unwrap();
         assert_eq!(plan.wedges(middle).len(), 4);
         assert_eq!(plan.toward(middle, Vector { x: 1, y: 0 }), Some(Toward::Wall));

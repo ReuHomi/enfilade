@@ -1,19 +1,23 @@
-//! Lines of sight between walls.
+//! Is the straight line between two points free of walls? The walls can be those that block sight, or those that
+//! block movement.
 
 use crate::geometry::{Bounds, Point, Segment, meets, orient};
 
 /// A tree of boxes over segments. It finds the segments near a line of sight without a look at each one.
+#[derive(Debug)]
 pub(crate) struct SegmentTree {
     nodes: Vec<Node>,
     /// The numbers of the segments; each leaf has a part of it.
     order: Vec<usize>,
 }
 
+#[derive(Debug)]
 struct Node {
     bounds: Bounds,
     content: Content,
 }
 
+#[derive(Debug)]
 enum Content {
     /// A part of `order`.
     Leaf(std::ops::Range<usize>),
@@ -91,14 +95,15 @@ impl SegmentTree {
 
 /// Walls that block lines of sight. A line is blocked if it meets a wall at any point, the ends of both
 /// included.
-pub struct Sight<'w> {
+#[derive(Debug)]
+pub struct LineTest<'w> {
     walls: &'w [Segment],
     tree: SegmentTree,
 }
 
-impl<'w> Sight<'w> {
-    pub fn new(walls: &'w [Segment]) -> Sight<'w> {
-        Sight { walls, tree: SegmentTree::new(walls) }
+impl<'w> LineTest<'w> {
+    pub fn new(walls: &'w [Segment]) -> LineTest<'w> {
+        LineTest { walls, tree: SegmentTree::new(walls) }
     }
 
     /// Can p see q?
@@ -143,14 +148,14 @@ mod tests {
                     Segment { a, b: Point::new(a.x() + b.x(), a.y() + b.y()).unwrap() }
                 })
                 .collect();
-            let sight = Sight::new(&walls);
+            let line_test = LineTest::new(&walls);
             let mut blocker = None;
             let mut seen = 0;
             for _ in 0..3000 {
                 let (p, q) = (point(size), point(size));
                 let expected = !walls.iter().any(|w| meets(p, q, w.a, w.b));
-                assert_eq!(sight.sees(p, q), expected);
-                assert_eq!(sight.sees_with(p, q, &mut blocker), expected);
+                assert_eq!(line_test.sees(p, q), expected);
+                assert_eq!(line_test.sees_with(p, q, &mut blocker), expected);
                 seen += expected as usize;
             }
             assert!(seen > 0);

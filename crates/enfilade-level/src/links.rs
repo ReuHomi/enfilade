@@ -1,6 +1,6 @@
 //! The links format: points and the links between them, worked out elsewhere (docs/SPEC.md, section 4.7).
 
-use crate::json::{LevelError, Result, check_head, error, from_json};
+use crate::json::{LevelError, Result, check_head, error, from_json, in_range};
 use enfilade::Graph;
 use enfilade_plan::{Point, Point3, parse_nano};
 use serde::Deserialize;
@@ -8,6 +8,7 @@ use serde_json::Number;
 
 /// Points in 2D or 3D with a visibility graph and a permeability graph. What made them (a game engine, a script) does
 /// not matter here.
+#[derive(Debug)]
 pub struct LinkedPoints {
     /// Vertex v of the graphs is `points[v]`. In 2D the height is 0.
     pub points: Vec<Point3>,
@@ -32,7 +33,7 @@ pub fn read(text: &[u8]) -> Result<LinkedPoints> {
     check_head(text, &["enfilade-links"])?;
     let file: File = from_json(text)?;
     let Some(dimensions) = file.points.first().map(Vec::len) else {
-        return error("points", "must have a point");
+        return error("points", "must have 1 point or more");
     };
     let points = file.points.iter().enumerate().map(|(k, p)| point(p, dimensions, &format!("points[{k}]"))).collect::<Result<Vec<_>>>()?;
     let mut order: Vec<usize> = (0..points.len()).collect();
@@ -51,22 +52,22 @@ fn point(numbers: &[Number], dimensions: usize, place: &str) -> Result<Point3> {
     }
     let mut nano = [0; 3];
     for (to, number) in nano.iter_mut().zip(numbers) {
-        *to = parse_nano(number.to_string().as_bytes()).map_or_else(|| error(place, "is out of range"), Ok)?;
+        *to = in_range(parse_nano(number.to_string().as_bytes()), place)?;
     }
     let [x, y, z] = nano;
-    Ok(Point3::new(Point::new(x, y).expect("each number is in range"), z).expect("each number is in range"))
+    in_range(Point::new(x, y).and_then(|ground| Point3::new(ground, z)), place)
 }
 
 fn graph(n: usize, mut links: Vec<[u32; 2]>, place: &str) -> Result<Graph> {
     if let Some(k) = links.iter().position(|link| link.iter().any(|&v| v as usize >= n)) {
-        return error(format!("{place}[{k}]"), format!("names a point that is not there: the {n} points have the numbers from 0"));
+        return error(format!("{place}[{k}]"), format!("must name points from 0 to {}", n - 1));
     }
     // The order of the neighbours has an effect on the last bits of some sums, so the order in the file must have none.
     for link in &mut links {
         link.sort_unstable();
     }
     links.sort_unstable();
-    Graph::from_edges(n, links.as_flattened()).map_err(|fault| LevelError { place: place.to_string(), problem: fault.to_string() })
+    Graph::from_edges(n, links.as_flattened()).map_err(|fault| LevelError { place: place.to_string(), problem: fault.to_string(), help: None })
 }
 
 #[cfg(test)]
@@ -95,6 +96,8 @@ mod tests {
         let missing = file(r#""points":[[0,0]],"sight":[]"#).err().unwrap().to_string();
         assert!(missing.contains("movement"), "{missing}");
         assert_eq!(read(b"{\"format\":\"enfilade-links\",\"version\":2,\"layers\":[]}").err().unwrap().place, "version");
-        assert!(file(r#""points":[[0,0]],"sight":[],"sight":[],"movement":[]"#).err().unwrap().to_string().contains("duplicate field `sight`"));
+        assert!(
+            file(r#""points":[[0,0]],"sight":[],"sight":[],"movement":[]"#).err().unwrap().to_string().contains("the key \"sight\" is there twice")
+        );
     }
 }

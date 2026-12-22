@@ -9,11 +9,11 @@ use std::fmt;
 pub struct Drawing {
     pub walls: Vec<Segment>,
     /// The entities that are not lines or polylines in the plane of the plan.
-    pub other_entities: usize,
+    pub other_entity_count: usize,
     /// The lines and polylines on a layout sheet (paper space), which are not part of the plan.
-    pub sheet_entities: usize,
+    pub sheet_entity_count: usize,
     /// The arcs in polylines (bulges), each read as the straight line between its ends.
-    pub arcs: usize,
+    pub arc_count: usize,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,7 +28,7 @@ impl fmt::Display for DxfError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.write_str(match self {
             DxfError::CutOff => "the ENTITIES section has no end",
-            DxfError::BadCoordinate => "a coordinate is missing, is not a number, or is out of range",
+            DxfError::BadCoordinate => "a coordinate is missing, or is not a number in range",
         })
     }
 }
@@ -105,12 +105,12 @@ impl Reader {
             b"VERTEX" if self.skip_vertices => {}
             b"SEQEND" => self.skip_vertices = false,
             b"LINE" | b"LWPOLYLINE" | b"POLYLINE" if entity.is_on_sheet() => {
-                self.drawing.sheet_entities += 1;
+                self.drawing.sheet_entity_count += 1;
                 self.skip_vertices = kind == b"POLYLINE";
             }
             b"LINE" => self.drawing.walls.push(Segment { a: entity.point(b"10", b"20")?, b: entity.point(b"11", b"21")? }),
             b"LWPOLYLINE" => match entity.facing()? {
-                Facing::Tilted => self.drawing.other_entities += 1,
+                Facing::Tilted => self.drawing.other_entity_count += 1,
                 facing => {
                     let path = self.light_polyline(entity, facing)?;
                     self.add_walls(path);
@@ -121,13 +121,13 @@ impl Reader {
                 // Bits 16 and 64: a mesh, whose vertices are not the points of a path.
                 self.skip_vertices = facing == Facing::Tilted || entity.has_flag(16) || entity.has_flag(64);
                 if self.skip_vertices {
-                    self.drawing.other_entities += 1;
+                    self.drawing.other_entity_count += 1;
                 } else {
                     self.polyline = Some(Path { points: Vec::new(), closed: entity.has_flag(1), facing });
                 }
             }
             b"VERTEX" if self.polyline.is_some() => self.vertex(entity)?,
-            _ => self.drawing.other_entities += 1,
+            _ => self.drawing.other_entity_count += 1,
         }
         Some(())
     }
@@ -139,7 +139,7 @@ impl Reader {
             match code {
                 b"10" => x = Some(parse_nano(value)?),
                 b"20" => points.push(facing.place(Point::new(x.take()?, parse_nano(value)?)?)?),
-                b"42" if is_arc(value) => self.drawing.arcs += 1,
+                b"42" if is_arc(value) => self.drawing.arc_count += 1,
                 _ => {}
             }
         }
@@ -154,7 +154,7 @@ impl Reader {
         let path = self.polyline.as_mut()?;
         path.points.push(path.facing.place(entity.point(b"10", b"20")?)?);
         if entity.get(b"42").is_some_and(is_arc) {
-            self.drawing.arcs += 1;
+            self.drawing.arc_count += 1;
         }
         Some(())
     }
@@ -244,14 +244,14 @@ mod tests {
     #[test]
     fn a_closed_polyline_has_a_wall_back() {
         let drawing = read("0 LWPOLYLINE 70 1 10 0 20 0 10 4 20 0 42 0.5 10 4 20 3 0 CIRCLE 10 1 0 ENDSEC 0 EOF").unwrap();
-        assert_eq!((drawing.walls.len(), drawing.arcs, drawing.other_entities), (3, 1, 1));
+        assert_eq!((drawing.walls.len(), drawing.arc_count, drawing.other_entity_count), (3, 1, 1));
         assert_eq!(drawing.walls[2].b, drawing.walls[0].a);
     }
 
     #[test]
     fn vertices_of_a_skipped_polyline_are_skipped() {
         let drawing = read("0 POLYLINE 67 1 0 VERTEX 10 0 20 0 0 VERTEX 10 1 20 0 0 SEQEND 0 LINE 10 0 20 0 11 1 21 1 0 ENDSEC").unwrap();
-        assert_eq!((drawing.walls.len(), drawing.sheet_entities, drawing.other_entities), (1, 1, 0));
+        assert_eq!((drawing.walls.len(), drawing.sheet_entity_count, drawing.other_entity_count), (1, 1, 0));
     }
 
     #[test]

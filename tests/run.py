@@ -112,7 +112,7 @@ def main():
 
         # DXF files.
         status, extent, err = fill("arc", "5", "5")
-        check("an arc is read as a straight line, with a note", (status, extent[2]) == (0, 361) and "1 arcs" in err)
+        check("an arc is read as a straight line, with a note", (status, extent[2]) == (0, 361) and "read as straight lines: 1\n" in err)
         check("a mirrored polyline", fill("mirrored", "-5", "2")[:2] == (0, (-9.5, -0.5, 171)))
         status, extent, err = fill("sheet", "2", "5")
         check("a line on a layout sheet is not a wall", (status, extent[2]) == (0, 361) and "layout sheet" in err)
@@ -147,10 +147,29 @@ def main():
 
         status, err, table, _ = go("plan", plan("two_rooms"), "0.5", "4.9", "5", "OUT", "--merge", linking("1 1 9 9"))
         joined = rows(table)
-        check("a merge link to another room", status == 0 and len(joined) == 190 + 171 and len({r["node_count"] for r in joined}) == 1 and "171 points" in err)
+        check("a merge link to another room", status == 0 and len(joined) == 190 + 171 and len({r["node_count"] for r in joined}) == 1 and "reach: 171\n" in err)
         check("a merge link to the outside", go("plan", plan("box"), "0.5", "5", "5", "OUT", "--merge", linking("1 1 10.5 5"))[::2] == (2, None))
         check("a merge link that nothing reaches", go("plan", plan("two_rooms"), "0.5", "4.9", "5", "OUT", "--merge", linking("9 1 9 9"))[::2] == (2, None))
         check("level: a merge link into a wall", go("level", level("in_wall"), "OUT", "--seed", "0.5", "0.5", "--merge", linking("0.5 0.5 1.5 1.5"))[::2] == (2, None))
+
+        # The form of the messages: docs/ARCHITECTURE.md, "Messages".
+        for args, status, wanted in (
+            (("plan",), 2, "error: an argument is missing\nenfilade: help: usage: "),
+            (("plan", "none.dxf", "1", "0", "0", "OUT"), 1, "error: none.dxf: cannot be read: "),
+            (("plan", "none.dxf", "a", "0", "0", "OUT"), 2, "error: SPACING: must be a decimal number in range\n"),
+            (("plan", "none.dxf", "1", "0", "0", "OUT", "--all"), 2, "error: --all: is not an argument here\nenfilade: help: usage: "),
+            (("plan", plan("box"), "0", "5", "5", "OUT"), 2, "error: spacing: must be above 0\n"),
+            (("plan", plan("box"), "0.0001", "5", "5", "OUT"), 2, "error: grid: must not have more than 65536 cells on a side\n"),
+            (("plan", plan("box"), "0.5", "99", "5", "OUT"), 2, "error: seed: is outside the grid, or on a wall, or no cell centre near it is in sight\n"),
+            (("plan", plan("arc"), "0.5", "5", "5", "OUT"), 0, "note: %s: arcs in polylines, read as straight lines: 1\n" % plan("arc")),
+            (("level", level("unknown_kind"), "OUT"), 2, "error: %s: rows[1], tile 0: the kind " % level("unknown_kind")),
+            (("level", level("open"), "OUT", "--seed", "9", "9"), 2, "error: seed: is in a tile that blocks movement, or outside the tiles\n"),
+            (("level", level("open"), "OUT", "--sources", "6"), 2, "error: --sources: must be numbers from 0 to 5\n"),
+            (("level", level("open_links"), "OUT", "--angular"), 2, "error: --angular: is not for points in 3D"),
+        ):
+            found, err, *files = go(*args)
+            right = found == status and err.startswith("enfilade: " + wanted) and (files[0] is not None) == (status == 0)
+            check("message " + wanted.split("\n")[0][-60:], right, (found, err))
 
         # Figures. All points of an open level see each other, so integration is not defined at any of them.
         for script, name, arguments in (("level_figure.py", "open", (level("open"),)), ("links_figure.py", "open_links", ("1",))):

@@ -21,6 +21,9 @@ core-math = "1.4.0"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision"] }
 
+[workspace.lints.rust]
+missing_debug_implementations = "warn"
+
 # The Rattle original is proved free of overflow. Here an overflow must stop the program, not wrap.
 [profile.release]
 overflow-checks = true

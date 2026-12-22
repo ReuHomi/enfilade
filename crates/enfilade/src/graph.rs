@@ -2,6 +2,7 @@
 
 use crate::parallel::parallel_map;
 use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Why a graph cannot be made or searched.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,10 +20,10 @@ pub enum GraphError {
 impl fmt::Display for GraphError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.write_str(match self {
-            GraphError::NotAVertex => "a vertex number is not below the vertex count",
+            GraphError::NotAVertex => "there is no vertex with this number",
             GraphError::BadShape => "the arrays do not describe a graph",
             GraphError::NotSimple => "an edge is repeated or joins a vertex to itself",
-            GraphError::TooLarge => "the graph is too large",
+            GraphError::TooLarge => "the graph is too large: it must have fewer than 4294967295 vertices and 4294967296 directed edges",
         })
     }
 }
@@ -95,9 +96,35 @@ impl Graph {
     /// (for example a cache); the state must not change the answers.
     ///
     /// This is the way in for a new kind of space: only the test for "u sees v" depends on it.
+    ///
+    /// It stops soon after the graph has become too large, and does not ask for the pairs that are left.
     pub fn from_links<S>(n: usize, state: impl Fn() -> S + Sync, linked: impl Fn(&mut S, usize, usize) -> bool + Sync) -> Result<Graph, GraphError> {
+        Graph::from_links_below(DIRECTED_EDGE_LIMIT, n, state, linked)
+    }
+
+    /// `limit` is a number of directed edges that is already too large.
+    fn from_links_below<S>(
+        limit: u64,
+        n: usize,
+        state: impl Fn() -> S + Sync,
+        linked: impl Fn(&mut S, usize, usize) -> bool + Sync,
+    ) -> Result<Graph, GraphError> {
         check_size(n, 0)?;
-        let rows = parallel_map(n, state, |state, u| -> Vec<u32> { (u + 1..n).filter(|&v| linked(state, u, v)).map(|v| v as u32).collect() });
+        let found = AtomicU64::new(0);
+        let is_too_large = || 2 * found.load(Ordering::Relaxed) >= limit;
+        let rows = parallel_map(n, state, |state, u| -> Vec<u32> {
+            if is_too_large() {
+                return Vec::new();
+            }
+            let mut row: Vec<u32> = (u + 1..n).filter(|&v| linked(state, u, v)).map(|v| v as u32).collect();
+            // The rows are most of the memory, and one can have room for twice what it holds.
+            row.shrink_to_fit();
+            found.fetch_add(row.len() as u64, Ordering::Relaxed);
+            row
+        });
+        if is_too_large() {
+            return Err(GraphError::TooLarge);
+        }
         // The neighbours of v below v come first, then those above it: the same order as from_edges
         // gives for the pairs in order.
         let mut offsets = vec![0usize; n + 1];
@@ -110,7 +137,6 @@ impl Graph {
         for u in 0..n {
             offsets[u + 1] += offsets[u];
         }
-        check_size(n, offsets[n])?;
         let mut free = offsets.clone();
         let mut targets = vec![0u32; offsets[n]];
         for (u, row) in rows.iter().enumerate() {
@@ -193,8 +219,11 @@ impl Graph {
     }
 }
 
+/// A graph must have fewer directed edges than this.
+const DIRECTED_EDGE_LIMIT: u64 = 1 << 32;
+
 fn check_size(vertices: usize, directed_edges: usize) -> Result<(), GraphError> {
-    if vertices as u64 >= u32::MAX as u64 || directed_edges as u64 >= 1 << 32 {
+    if vertices as u64 >= u32::MAX as u64 || directed_edges as u64 >= DIRECTED_EDGE_LIMIT {
         return Err(GraphError::TooLarge);
     }
     Ok(())
@@ -219,6 +248,20 @@ mod tests {
         assert_eq!(Graph::from_csr(vec![0, 2, 1], vec![1]), Err(GraphError::BadShape));
         assert_eq!(Graph::from_csr(vec![0, 1], vec![1]), Err(GraphError::NotAVertex));
         assert_eq!(Graph::from_csr(vec![0, 1], vec![0]), Err(GraphError::NotSimple));
+    }
+
+    #[test]
+    fn a_graph_that_is_too_large_stops_early() {
+        let asked = AtomicU64::new(0);
+        let make = |limit| Graph::from_links_below(limit, 2000, || (), |_, _, _| asked.fetch_add(1, Ordering::Relaxed) < u64::MAX);
+        // All pairs are linked: 2000 · 1999 directed edges.
+        assert!(make(2000 * 1999 + 1).is_ok());
+        assert_eq!(make(2000 * 1999), Err(GraphError::TooLarge));
+        asked.store(0, Ordering::Relaxed);
+        assert_eq!(make(10), Err(GraphError::TooLarge));
+        // Each thread ends the row that it is at.
+        let threads = std::thread::available_parallelism().map_or(1, |t| t.get()) as u64;
+        assert!(asked.load(Ordering::Relaxed) <= threads * 1999);
     }
 
     #[test]

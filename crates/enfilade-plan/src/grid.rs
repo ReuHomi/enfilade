@@ -1,7 +1,7 @@
 //! The grid of points, and the flood fill, of Turner (2004, pp. 9-10).
 
 use crate::geometry::{Bounds, LIMIT, Point, Segment, squared_length};
-use crate::sight::Sight;
+use crate::line_test::LineTest;
 
 /// A square grid of cells. The centre of cell (i, j) is origin + (i·spacing, j·spacing). For a plan the origin is
 /// (0, 0), as in depthmapX.
@@ -17,7 +17,7 @@ pub struct Grid {
 }
 
 /// The most cells on a side.
-const MOST: i64 = 65536;
+const MAX_SIDE: i64 = 65536;
 
 const NEIGHBOURS: [(i64, i64); 8] = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)];
 
@@ -25,7 +25,7 @@ impl Grid {
     /// A grid with one free cell or more around the walls on each side. None if there is no wall, if the
     /// spacing is not positive, or if the grid would have more than 65536 cells on a side.
     pub fn around(walls: &[Segment], spacing: i64) -> Option<Grid> {
-        Grid::around_from(Point::new(0, 0)?, walls, spacing)
+        Grid::around_from(Point::ORIGIN, walls, spacing)
     }
 
     /// As `around`, with a cell centre at `origin`.
@@ -38,7 +38,7 @@ impl Grid {
         let axis = |origin: i64, low: i64, high: i64| {
             let first = (low - origin).div_euclid(spacing) - 1;
             let count = (high - origin).div_euclid(spacing) + 2 - first + 1;
-            (count <= MOST && first > -LIMIT).then_some((first, count as usize))
+            (count <= MAX_SIDE && first > -LIMIT).then_some((first, count as usize))
         };
         let (i0, width) = axis(origin.x(), bounds.low.x(), bounds.high.x())?;
         let (j0, height) = axis(origin.y(), bounds.low.y(), bounds.high.y())?;
@@ -94,14 +94,14 @@ impl Grid {
     /// centre; if a wall is between them, the nearest centre that the seed sees among the cells around it
     /// (of two that are equally near, the one with the lower number). None if the seed is outside the grid
     /// or sees none of them.
-    pub(crate) fn start_cell(&self, sight: &Sight, seed: Point) -> Option<usize> {
+    pub(crate) fn start_cell(&self, line_test: &LineTest, seed: Point) -> Option<usize> {
         let nearest = self.cell_at(seed)?;
-        if sight.sees(seed, self.centre(nearest)?) {
+        if line_test.sees(seed, self.centre(nearest)?) {
             return Some(nearest);
         }
         let visible = |k: usize| {
             let centre = self.centre(k)?;
-            sight.sees(seed, centre).then(|| (squared_length(seed, centre), k))
+            line_test.sees(seed, centre).then(|| (squared_length(seed, centre), k))
         };
         self.cells_beside(nearest).filter_map(visible).min().map(|(_, k)| k)
     }
@@ -110,14 +110,14 @@ impl Grid {
     /// vertically or diagonally, to each cell whose centre the current centre can see. It never starts
     /// behind a wall. Returns the filled cells in increasing order, or None if there is no cell to start
     /// from.
-    pub fn flood_fill(&self, sight: &Sight, seed: Point) -> Option<Vec<usize>> {
+    pub fn flood_fill(&self, line_test: &LineTest, seed: Point) -> Option<Vec<usize>> {
         let mut filled = vec![false; self.cell_count()];
-        self.fill_from(sight, self.start_cell(sight, seed)?, &mut filled);
+        self.fill_from(line_test, self.start_cell(line_test, seed)?, &mut filled);
         Some((0..filled.len()).filter(|&k| filled[k]).collect())
     }
 
     /// Fills on from the centre of cell `start`. Returns the cells that were not filled before.
-    pub(crate) fn fill_from(&self, sight: &Sight, start: usize, filled: &mut [bool]) -> Vec<usize> {
+    pub(crate) fn fill_from(&self, line_test: &LineTest, start: usize, filled: &mut [bool]) -> Vec<usize> {
         if std::mem::replace(&mut filled[start], true) {
             return Vec::new();
         }
@@ -126,7 +126,7 @@ impl Grid {
         while let Some(&k) = added.get(done) {
             done += 1;
             for next in self.cells_beside(k) {
-                if !filled[next] && self.centre(k).zip(self.centre(next)).is_some_and(|(p, q)| sight.sees(p, q)) {
+                if !filled[next] && self.centre(k).zip(self.centre(next)).is_some_and(|(p, q)| line_test.sees(p, q)) {
                     filled[next] = true;
                     added.push(next);
                 }
@@ -146,13 +146,13 @@ mod tests {
         let mut walls = outline(&[(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]);
         walls.push(Segment { a: at(5.2, 0.0), b: at(5.2, 10.0) });
         let grid = Grid::around(&walls, 500_000_000).unwrap();
-        let sight = Sight::new(&walls);
+        let line_test = LineTest::new(&walls);
         for (x, wanted) in [(5.1, true), (5.24, false)] {
-            let cells = grid.flood_fill(&sight, at(x, 5.0)).unwrap();
+            let cells = grid.flood_fill(&line_test, at(x, 5.0)).unwrap();
             assert!(cells.iter().all(|&k| (grid.centre(k).unwrap().x() < at(5.2, 0.0).x()) == wanted && !grid.is_on_edge(k)));
         }
-        assert_eq!(grid.flood_fill(&sight, at(5.2, 5.0)), None);
-        assert_eq!(grid.flood_fill(&sight, at(50.0, 5.0)), None);
+        assert_eq!(grid.flood_fill(&line_test, at(5.2, 5.0)), None);
+        assert_eq!(grid.flood_fill(&line_test, at(50.0, 5.0)), None);
     }
 
     #[test]

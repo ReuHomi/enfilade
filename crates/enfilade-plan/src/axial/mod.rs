@@ -11,6 +11,7 @@ use enfilade::Graph;
 use std::fmt;
 
 /// Axial lines and their graph: vertex v is line v, and an edge joins two lines that meet (touching counts).
+#[derive(Debug)]
 pub struct AxialMap {
     /// Each line, with its ends rounded to the nearest nano-unit. (The graph comes from the exact ends.)
     pub lines: Vec<Segment>,
@@ -32,11 +33,11 @@ pub enum AxialError {
 impl fmt::Display for AxialError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.write_str(match self {
-            AxialError::NoWalls => "the drawing has no wall",
-            AxialError::BadSeed => "the seed is not in open space with a corner in sight",
-            AxialError::NotClosed => "the walls around the seed have a gap",
+            AxialError::NoWalls => "there is no wall",
+            AxialError::BadSeed => "seed: is not in open space with a corner in sight",
+            AxialError::NotClosed => "seed: the walls around it have a gap",
             AxialError::TooManyLines => "the axial map has too many lines",
-            AxialError::OutOfRange => "the drawing is too large",
+            AxialError::OutOfRange => "the coordinates are too large",
         })
     }
 }

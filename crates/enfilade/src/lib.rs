@@ -36,15 +36,15 @@
 
 mod choice;
 mod graph;
-mod links;
 mod measures;
+mod merge;
 mod parallel;
 mod search;
 mod weighted;
 
 pub use choice::{choice, normalised_choice};
 pub use graph::{Graph, GraphError};
-pub use links::{Merged, merge};
 pub use measures::{DepthMeasures, LocalMeasures, VertexMeasures};
+pub use merge::{Merged, merge};
 pub use parallel::parallel_map;
 pub use weighted::{EdgeData, TurnSearch, least_turns, shortest_lengths};

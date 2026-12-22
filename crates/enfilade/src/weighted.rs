@@ -5,6 +5,7 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 /// A graph with one value for each directed edge, for example its length or its direction.
+#[derive(Debug)]
 pub struct EdgeData<'g, T> {
     pub graph: &'g Graph,
     /// In the order of [`Graph::edges_of`].

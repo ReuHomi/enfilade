@@ -3,6 +3,7 @@
 use enfilade_plan::{Barrier, Blocks, Point, Segment};
 
 /// A rectangle of tiles: `rows[r][c]` goes from `origin` + (c, r) · `size` to `origin` + (c + 1, r + 1) · `size`.
+#[derive(Debug)]
 pub struct Tiles {
     pub origin: Point,
     pub size: i64,

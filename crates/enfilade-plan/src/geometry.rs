@@ -14,6 +14,8 @@ pub struct Point {
 }
 
 impl Point {
+    pub const ORIGIN: Point = Point { x: 0, y: 0 };
+
     /// None if a coordinate is LIMIT or more in magnitude.
     pub fn new(x: i64, y: i64) -> Option<Point> {
         let fits = |c: i64| -LIMIT < c && c < LIMIT;

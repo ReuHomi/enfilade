@@ -6,42 +6,33 @@
 //! goes to a temporary file first, which is renamed only when it is complete.
 
 mod args;
+mod message;
 mod table;
 
 use args::{AxialArgs, Command, LevelArgs, MapArgs, PlanArgs};
 use enfilade::{Graph, VertexMeasures, choice, merge, normalised_choice};
 use enfilade_level::{Level, LevelFile, LinkedPoints};
 use enfilade_plan::{
-    AllLines, AxialMap, Drawing, Point, VisibilityMap, angular, format_nano, format_scaled, metric, parse_nano, read_dxf, squared_length,
+    AllLines, AxialMap, Drawing, Grid, Point, VisibilityError, VisibilityMap, angular, format_nano, format_scaled, metric, parse_nano, read_dxf,
+    squared_length,
 };
+use message::{Failure, Message};
 use std::fs;
 use std::process::ExitCode;
 use table::{Shape, Table, cell};
 
-/// Why the program stops, with a message for the user.
-enum Failure {
-    /// Exit status 2.
-    BadInput(String),
-    /// Exit status 1.
-    Other(String),
-}
-
-fn bad_input(message: impl ToString) -> Failure {
-    Failure::BadInput(message.to_string())
-}
-
 fn main() -> ExitCode {
-    let (message, status) = match run() {
-        Ok(()) => return ExitCode::SUCCESS,
-        Err(Failure::BadInput(message)) => (message, 2),
-        Err(Failure::Other(message)) => (message, 1),
-    };
-    eprintln!("enfilade: {message}");
-    ExitCode::from(status)
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(failure) => {
+            failure.print();
+            ExitCode::from(failure.status)
+        }
+    }
 }
 
 fn run() -> Result<(), Failure> {
-    match args::parse(std::env::args().skip(1)).map_err(Failure::BadInput)? {
+    match args::parse(std::env::args().skip(1))? {
         Command::Edges { input, output, sources } => run_edges(&input, &output, sources),
         Command::Plan(plan) => run_plan(&plan),
         Command::Level(level) => run_level(&level),
@@ -49,24 +40,23 @@ fn run() -> Result<(), Failure> {
     }
 }
 
-fn note(message: &str) {
-    eprintln!("enfilade: note: {message}");
-}
-
 /// The measures of a graph that is given as text: the vertex count n, then a pair a, b of vertices below n
 /// for each undirected edge.
 fn run_edges(input: &str, output: &str, sources: Option<Vec<usize>>) -> Result<(), Failure> {
-    let bytes = read(input, "cannot read the edge file")?;
-    let numbers = args::whole_numbers(&bytes).ok_or_else(|| bad_input("the edge file may hold only decimal numbers below 4294967295 and spaces"))?;
+    let wrong = |problem: &str| Message::new(problem).at(input);
+    let numbers = args::whole_numbers(&read(input)?).ok_or_else(|| wrong("must hold only whole numbers below 4294967295"))?;
     let (n, edges) = match numbers.split_first() {
         Some((&n, edges)) if edges.len() % 2 == 0 => (n as usize, edges),
-        _ => return Err(bad_input("the edge file must hold n, then two numbers for each edge")),
+        _ => return Err(wrong("must hold the number of vertices, then two numbers for each edge").into()),
     };
     if n == 0 {
-        return Err(bad_input("the graph has no vertex"));
+        return Err(wrong("must have 1 vertex or more").into());
     }
-    let graph = Graph::from_edges(n, edges).map_err(|_| bad_input("an edge names a vertex that is not below n, or the graph is too large"))?;
-    let depths = sources.map(|s| graph.depths_from(&s)).transpose().map_err(|_| bad_input("a source is not a vertex"))?;
+    if edges.iter().any(|&v| v as usize >= n) {
+        return Err(wrong(&format!("must hold vertex numbers from 0 to {}", n - 1)).into());
+    }
+    let graph = Graph::from_edges(n, edges).map_err(|error| Message::new(error).at(input))?;
+    let depths = sources.map(|s| graph.depths_from(&s)).transpose().map_err(|_| bad_source(n))?;
     let mut table = Table::new(n);
     table.add(["index"], |v| [v.to_string()]);
     add_measures(&mut table, "", &graph.analyse(&[]));
@@ -74,29 +64,49 @@ fn run_edges(input: &str, output: &str, sources: Option<Vec<usize>>) -> Result<(
     write(output, &table.csv())
 }
 
+fn bad_source(vertex_count: usize) -> Message {
+    Message::new(format!("must be numbers from 0 to {}", vertex_count - 1)).at("--sources")
+}
+
+/// Tells the user before the long work starts. The time and the memory go up with the square of the number of cells.
+fn warn_if_large(grid: Option<Grid>) {
+    const MANY_CELLS: usize = 50_000;
+    if let Some(cells) = grid.map(|grid| grid.cell_count()).filter(|&cells| cells > MANY_CELLS) {
+        Message::new(format!("{cells} cells can take much time and memory"))
+            .at("grid")
+            .help("a larger distance between the points is faster")
+            .print_note();
+    }
+}
+
 /// Visibility graph analysis of a plan.
 fn run_plan(args: &PlanArgs) -> Result<(), Failure> {
     let drawing = read_drawing(&args.input)?;
-    let links = read_links(&args.map.merge)?;
-    let map = VisibilityMap::of_walls(&drawing.walls, args.spacing, args.seed, &links).map_err(bad_input)?;
+    let merge_links = read_merge_links(&args.map.merge_files)?;
+    warn_if_large(Grid::around(&drawing.walls, args.spacing));
+    let map = VisibilityMap::from_walls(&drawing.walls, args.spacing, args.seed, &merge_links).map_err(|error| {
+        let message = Message::new(error);
+        if error == VisibilityError::NoWalls { message.at(&args.input) } else { message }
+    })?;
     measure_map(&map, &args.map, false)
 }
 
 /// Visibility and permeability graph analysis of a game level.
 fn run_level(args: &LevelArgs) -> Result<(), Failure> {
-    match LevelFile::from_json(&read(&args.input, "cannot read the level file")?).map_err(bad_input)? {
+    match LevelFile::from_json(&read(&args.input)?).map_err(|error| Message::from(error).at(&args.input))? {
         LevelFile::Level(level) => run_tiles_and_lines(&level, args),
-        LevelFile::Links(links) => run_links(&links, args),
+        LevelFile::Links(level) => run_linked_points(&level, args),
     }
 }
 
 /// A level whose graphs were worked out elsewhere.
-fn run_links(level: &LinkedPoints, args: &LevelArgs) -> Result<(), Failure> {
-    if args.seed.is_some() || !args.map.merge.is_empty() {
-        return Err(bad_input("--seed and --merge are not for a file of points and links: it holds the points and all their links"));
+fn run_linked_points(level: &LinkedPoints, args: &LevelArgs) -> Result<(), Failure> {
+    let what_is_given = [(args.seed.is_some(), "--seed"), (!args.map.merge_files.is_empty(), "--merge")];
+    if let Some((_, option)) = what_is_given.iter().find(|(given, _)| *given) {
+        return Err(Message::new("is not for a file of points and links, which has all of them").at(option).into());
     }
     if level.has_height && args.map.angular.is_some() {
-        return Err(bad_input("--angular is for points in 2D only: the sources do not define a turn in 3D"));
+        return Err(Message::new("is not for points in 3D: the sources do not define a turn there").at("--angular").into());
     }
     let points = &level.points;
     let mut table = Table::new(points.len());
@@ -109,7 +119,7 @@ fn run_links(level: &LinkedPoints, args: &LevelArgs) -> Result<(), Failure> {
     let space = Space {
         sight: &level.sight,
         movement: Some(&level.movement),
-        merged: &[],
+        merge_links: &[],
         ground: &ground,
         paths: &level.movement,
         squared_length: &|u, v| points[u].squared_length(points[v]),
@@ -120,24 +130,27 @@ fn run_links(level: &LinkedPoints, args: &LevelArgs) -> Result<(), Failure> {
 
 /// A level in 2D, whose graphs are worked out here.
 fn run_tiles_and_lines(level: &Level, args: &LevelArgs) -> Result<(), Failure> {
-    let map = level.map(args.seed, &read_links(&args.map.merge)?).map_err(bad_input)?;
+    if args.seed.or(level.seed).is_none() {
+        return Err(Message::new("is missing").at("seed").at(&args.input).help("add it to the file, or give --seed SEED_X SEED_Y").into());
+    }
+    let merge_links = read_merge_links(&args.map.merge_files)?;
+    warn_if_large(level.grid());
+    let map = level.map(args.seed, &merge_links).map_err(Message::from)?;
     measure_map(&map, &args.map, true)
 }
 
 /// Writes the measures of a map. With `both`, there are columns for the movement graph too.
 fn measure_map(map: &VisibilityMap, args: &MapArgs, both: bool) -> Result<(), Failure> {
     if map.leaves_plan() {
-        note("the filled space goes out of the plan, through a gap in the walls or from a seed point outside them");
+        Message::new("the filled space goes out of the plan").help("look for a gap in the walls, or a seed outside them").print_note();
     }
-    if map.points_through_links > 0 {
-        note(&format!("{} points are in spaces that only merge links join to the space of the seed", map.points_through_links));
-    }
+    note_count("--merge", "points that only merge links reach", map.merge_reached_count);
     let mut table = Table::new(map.points.len());
     table.add(["x", "y", "index"], |v| [format_nano(map.points[v].x()), format_nano(map.points[v].y()), v.to_string()]);
     let space = Space {
-        sight: &map.sight,
+        sight: map.sight(),
         movement: both.then_some(map.movement()),
-        merged: &map.merged,
+        merge_links: &map.merge_links,
         ground: &map.points,
         paths: map.movement(),
         squared_length: &|u, v| squared_length(map.points[u], map.points[v]),
@@ -154,7 +167,7 @@ struct Space<'a> {
     /// The graph that the metric and angular paths go along.
     paths: &'a Graph,
     /// Pairs of vertices that count as one place.
-    merged: &'a [(usize, usize)],
+    merge_links: &'a [(usize, usize)],
     /// The vertices on the plane, for the turns.
     ground: &'a [Point],
     squared_length: &'a (dyn Fn(usize, usize) -> u128 + Sync),
@@ -163,18 +176,18 @@ struct Space<'a> {
 
 /// Adds the measures to a table that holds the vertices, and writes it.
 fn measure(space: &Space, args: &MapArgs, mut table: Table) -> Result<(), Failure> {
-    let links = space.merged;
-    if (args.metric || args.angular.is_some()) && !links.is_empty() {
-        return Err(bad_input("--metric and --angular with --merge are not supported yet"));
+    let merge_links = space.merge_links;
+    if (args.metric || args.angular.is_some()) && !merge_links.is_empty() {
+        return Err(Message::new("does not work with --metric or --angular").at("--merge").into());
     }
     let graphs = [Some(("", space.sight)), space.movement.map(|graph| ("move_", graph))];
     for (prefix, graph) in graphs.into_iter().flatten() {
-        let merged = (!links.is_empty()).then(|| merge(graph, links)).transpose().map_err(bad_input)?;
+        let merged = (!merge_links.is_empty()).then(|| merge(graph, merge_links)).transpose().map_err(Message::new)?;
         let depths = args.sources.as_ref().map(|sources| match &merged {
             Some(merged) => merged.depths_from(sources),
             None => graph.depths_from(sources),
         });
-        let depths = depths.transpose().map_err(|_| bad_input("a source is not a vertex"))?;
+        let depths = depths.transpose().map_err(|_| bad_source(graph.vertex_count()))?;
         let rows = match &merged {
             Some(merged) => merged.analyse(graph, &[]),
             None => graph.analyse(&[]),
@@ -191,7 +204,7 @@ fn measure(space: &Space, args: &MapArgs, mut table: Table) -> Result<(), Failur
     if let Some(search) = args.angular {
         let rows = angular::angular_measures(space.paths, space.ground, search);
         if rows.is_none() {
-            note("the angular columns are empty: two linked points are 9007199 units or more apart");
+            Message::new("the columns are empty, because two linked points are 9007199 units or more apart").at("--angular").print_note();
         }
         table.add(["angular_node_count", "angular_total_depth", "angular_mean_depth"], |v| {
             let row = rows.as_ref().map(|rows| rows[v]);
@@ -202,7 +215,7 @@ fn measure(space: &Space, args: &MapArgs, mut table: Table) -> Result<(), Failur
     }
     if args.metric {
         let rows = metric::metric_measures_with(space.paths, space.sight, space.squared_length)
-            .ok_or_else(|| bad_input("--metric: a path is too long, 18446744073 units or more"))?;
+            .ok_or_else(|| Message::new("a path is too long: 18446744073 units or more").at("--metric"))?;
         let columns = [
             "metric_node_count",
             "metric_mean_shortest_path_distance",
@@ -232,11 +245,12 @@ fn measure(space: &Space, args: &MapArgs, mut table: Table) -> Result<(), Failur
 fn run_axial(args: AxialArgs) -> Result<(), Failure> {
     let drawing = read_drawing(&args.input)?;
     let map = match args.seed {
-        None => AxialMap::from_drawn(drawing.walls).map_err(bad_input)?,
-        Some(seed) => axial_map_of_plan(&drawing, seed, args.fewest)?,
+        None => AxialMap::from_drawn(drawing.walls).map_err(|error| Message::new(error).at(&args.input))?,
+        Some(seed) => axial_map_of_plan(&args.input, &drawing, seed, args.fewest)?,
     };
     let n = map.lines.len();
-    let choices = choice(&map.graph).ok_or_else(|| Failure::Other("the numbers of shortest paths are too large for choice".to_string()))?;
+    let choices = choice(&map.graph)
+        .ok_or_else(|| Failure::too_large(Message::new("the numbers of shortest paths are too large for choice").at(&args.input)))?;
     let rows = map.graph.analyse(&[args.radius]);
 
     let mut table = Table::new(n);
@@ -265,16 +279,16 @@ fn run_axial(args: AxialArgs) -> Result<(), Failure> {
     write(&args.output, &table.csv())
 }
 
-fn axial_map_of_plan(drawing: &Drawing, seed: Point, fewest: bool) -> Result<AxialMap, Failure> {
-    let all = AllLines::new(&drawing.walls, seed)
-        .map_err(|_| bad_input("no all-line map: the seed must be in open space that a closed boundary encloses, with a corner in sight"))?;
+fn axial_map_of_plan(path: &str, drawing: &Drawing, seed: Point, fewest: bool) -> Result<AxialMap, Failure> {
+    let all = AllLines::new(&drawing.walls, seed).map_err(|error| Message::new(error).at(path))?;
     if all.line_count() == 0 {
-        return Err(bad_input("the all-line map has no line: the seed is outside the plan, or no two corners of its space give a line"));
+        return Err(Message::new("the all-line map has no line")
+            .at(path)
+            .help("the seed must be inside the plan, in a space with 2 corners or more")
+            .into());
     }
-    if all.loose_pieces() > 0 {
-        note(&format!("{} pieces of wall with a loose end were taken away (docs/SPEC.md, 4.5)", all.loose_pieces()));
-    }
-    (if fewest { all.fewest() } else { all.all() }).map_err(|error| Failure::Other(error.to_string()))
+    note_count(path, "pieces of wall with a loose end, taken away", all.loose_piece_count());
+    (if fewest { all.fewest() } else { all.all() }).map_err(|error| Failure::too_large(Message::new(error).at(path)))
 }
 
 /// `prefix` goes before the name of each column.
@@ -308,56 +322,56 @@ fn add_step_depth(table: &mut Table, prefix: &str, depths: Option<Vec<Option<u32
 
 /// Reads the walls of a DXF file, and tells the user what it did not read as it is drawn.
 fn read_drawing(path: &str) -> Result<Drawing, Failure> {
-    let bytes = read(path, "cannot read the plan file")?;
-    let drawing = read_dxf(&bytes).map_err(|_| bad_input("the plan is not a whole DXF file that enfilade can read (LINE, LWPOLYLINE, POLYLINE)"))?;
-    for (count, what) in [
-        (drawing.other_entities, "entities that are not lines or polylines were not read"),
-        (drawing.sheet_entities, "lines or polylines on a layout sheet (paper space) were not read"),
-        (drawing.arcs, "arcs in polylines were read as straight lines between their ends"),
-    ] {
-        if count > 0 {
-            note(&format!("{count} {what}"));
-        }
-    }
+    let drawing = read_dxf(&read(path)?)
+        .map_err(|error| Message::new(error).at(path).help("the file must be a whole DXF file in text form, with LINE, LWPOLYLINE or POLYLINE"))?;
+    note_count(path, "entities not read, because they are not lines or polylines", drawing.other_entity_count);
+    note_count(path, "lines and polylines not read, because they are on a layout sheet (paper space)", drawing.sheet_entity_count);
+    note_count(path, "arcs in polylines, read as straight lines", drawing.arc_count);
     Ok(drawing)
 }
 
+/// A note with a count, if there is something to count. The count comes last, so the words are right for any number.
+fn note_count(place: &str, what: &str, count: usize) {
+    if count > 0 {
+        Message::new(format!("{what}: {count}")).at(place).print_note();
+    }
+}
+
 /// Reads files of merge links: x1 y1 x2 y2 on each line, after an optional heading, as depthmapX writes them.
-fn read_links(files: &[String]) -> Result<Vec<(Point, Point)>, Failure> {
+fn read_merge_links(paths: &[String]) -> Result<Vec<(Point, Point)>, Failure> {
     let mut found = Vec::new();
-    for path in files {
-        let bytes = read(path, "cannot read the merge file")?;
+    for path in paths {
+        let wrong = || Message::new("must hold four numbers in range for each merge link: x1 y1 x2 y2").at(path);
+        let bytes = read(path)?;
         let mut values = Vec::new();
         for word in bytes.split(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\r' | b',')).filter(|word| !word.is_empty()) {
             match parse_nano(word) {
                 Some(value) => values.push(value),
                 None if values.is_empty() => {}
-                None => return Err(bad_input("the merge file must hold numbers: x1 y1 x2 y2 on each line")),
+                None => return Err(wrong().into()),
             }
         }
         let (links, rest) = values.as_chunks::<4>();
         if !rest.is_empty() {
-            return Err(bad_input("the merge file must hold four numbers for each link"));
+            return Err(wrong().into());
         }
         for &[x1, y1, x2, y2] in links {
-            found.push(Point::new(x1, y1).zip(Point::new(x2, y2)).ok_or_else(|| bad_input("a merge point is out of range"))?);
+            found.push(Point::new(x1, y1).zip(Point::new(x2, y2)).ok_or_else(wrong)?);
         }
     }
     Ok(found)
 }
 
-fn read(path: &str, message: &str) -> Result<Vec<u8>, Failure> {
-    fs::read(path).map_err(|_| Failure::Other(message.to_string()))
+fn read(path: &str) -> Result<Vec<u8>, Failure> {
+    fs::read(path).map_err(|error| Failure::of_file(path, "cannot be read", &error))
 }
 
 /// Writes through a temporary file, so that a failed write leaves an old file as it was.
 fn write(path: &str, text: &str) -> Result<(), Failure> {
     let temporary = format!("{path}.tmp");
-    let failed = |message: &str| {
+    fs::write(&temporary, text).and_then(|()| fs::rename(&temporary, path)).map_err(|error| {
         // The temporary file may not be there; there is nothing more to do about it.
         let _ = fs::remove_file(&temporary);
-        Failure::Other(message.to_string())
-    };
-    fs::write(&temporary, text).map_err(|_| failed("cannot write an output file"))?;
-    fs::rename(&temporary, path).map_err(|_| failed("cannot rename an output file into place"))
+        Failure::of_file(path, "cannot be written", &error)
+    })
 }

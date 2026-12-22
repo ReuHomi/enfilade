@@ -7,7 +7,7 @@
 use crate::graph::{Graph, GraphError};
 
 /// The most memory that the bit rows may use, in bytes.
-const MOST_BIT_MEMORY: u64 = 1 << 30;
+const MAX_BIT_MEMORY: u64 = 1 << 30;
 
 /// A graph that is ready for many searches; threads can share it.
 pub(crate) struct Searcher<'g> {
@@ -34,7 +34,7 @@ impl<'g> Searcher<'g> {
         let n = graph.vertex_count() as u64;
         let words = n * n.div_ceil(64);
         // A search reads each directed edge once, or each word of the rows once.
-        let dense = graph.directed_edge_count() as u64 >= words && words * 8 <= MOST_BIT_MEMORY;
+        let dense = graph.directed_edge_count() as u64 >= words && words * 8 <= MAX_BIT_MEMORY;
         Searcher::with_method(graph, dense)
     }
 

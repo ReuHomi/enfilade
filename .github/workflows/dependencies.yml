@@ -1,0 +1,16 @@
+name: dependencies
+# Known faults, licences and sources of the dependencies (deny.toml). A new fault can come without a change here,
+# so this also runs each week.
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "17 4 * * 1"
+permissions:
+  contents: read
+jobs:
+  deny:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2

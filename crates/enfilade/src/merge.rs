@@ -5,6 +5,7 @@ use crate::graph::{Graph, GraphError};
 use crate::measures::VertexMeasures;
 
 /// A graph with one vertex for each group of linked vertices.
+#[derive(Debug)]
 pub struct Merged {
     pub graph: Graph,
     /// The vertex of `graph` that holds each vertex of the original.
@@ -13,11 +14,11 @@ pub struct Merged {
 
 /// Merges linked vertices. Groups follow chains of links, and are numbered in the order of their
 /// least vertex.
-pub fn merge(graph: &Graph, links: &[(usize, usize)]) -> Result<Merged, GraphError> {
+pub fn merge(graph: &Graph, merge_links: &[(usize, usize)]) -> Result<Merged, GraphError> {
     let n = graph.vertex_count();
     // least[v] leads to the least vertex of the group of v.
     let mut least: Vec<usize> = (0..n).collect();
-    for &(a, b) in links {
+    for &(a, b) in merge_links {
         if a >= n || b >= n {
             return Err(GraphError::NotAVertex);
         }

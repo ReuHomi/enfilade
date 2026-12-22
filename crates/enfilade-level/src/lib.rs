@@ -12,10 +12,11 @@ mod tiles;
 pub use json::LevelError;
 pub use links::LinkedPoints;
 
-use enfilade_plan::{Barrier, Blocks, Grid, Point, VgaError, VisibilityMap};
+use enfilade_plan::{Barrier, Blocks, Grid, Point, VisibilityError, VisibilityMap};
 use tiles::Tiles;
 
 /// A file in one of the two formats.
+#[derive(Debug)]
 pub enum LevelFile {
     Level(Level),
     Links(LinkedPoints),
@@ -39,6 +40,7 @@ impl LinkedPoints {
     }
 }
 
+#[derive(Debug)]
 pub struct Level {
     pub barriers: Vec<Barrier>,
     /// The distance between points that are side by side, in nano-units.
@@ -56,28 +58,25 @@ impl Level {
         json::read(text)
     }
 
-    /// The points that can be reached, with their two graphs. `seed` takes the place of the seed in the file; for `links` see
+    /// The points that can be reached, with their two graphs. `seed` takes the place of the seed in the file; for `merge_links` see
     /// [`VisibilityMap::new`]. Use this and not `VisibilityMap::new` with the barriers alone, which do not tell that the
     /// inside of a wall of tiles is not a place to stand.
-    pub fn map(&self, seed: Option<Point>, links: &[(Point, Point)]) -> Result<VisibilityMap, LevelError> {
+    pub fn map(&self, seed: Option<Point>, merge_links: &[(Point, Point)]) -> Result<VisibilityMap, LevelError> {
         let Some(seed) = seed.or(self.seed) else {
-            return json::error("seed", "is missing: the level file has none, and no other was given");
+            return json::error("seed", "is missing");
         };
         if self.tile_at(seed).movement {
             return json::error("seed", "is in a tile that blocks movement, or outside the tiles");
         }
         let Some(grid) = self.grid() else {
-            return json::error("", "the level may have at most 65536 × 65536 points");
+            return json::error("", VisibilityError::GridTooLarge.to_string());
         };
         // An end of a link stands for the nearest centre. An end outside the grid is a fault that the map reports.
         let blocked = |&p: &Point| grid.cell_at(p).and_then(|cell| grid.centre(cell)).is_some_and(|centre| self.tile_at(centre).movement);
-        if links.iter().any(|(p, q)| blocked(p) || blocked(q)) {
-            return json::error("", "a merge point is in a tile that blocks movement, or outside the tiles");
+        if let Some(k) = merge_links.iter().position(|(p, q)| blocked(p) || blocked(q)) {
+            return json::error(format!("merge link {}", k + 1), "an end is in a tile that blocks movement, or outside the tiles");
         }
-        VisibilityMap::new(&self.barriers, grid, seed, links).or_else(|fault| match fault {
-            VgaError::BadSeed => json::error("seed", "is outside the level, or it is on a barrier or has no point near it"),
-            _ => json::error("", fault.to_string()),
-        })
+        VisibilityMap::new(&self.barriers, grid, seed, merge_links).or_else(|fault| json::error("", fault.to_string()))
     }
 
     /// What the tile that holds p blocks. The outside of the tiles blocks both; a level without tiles is open.
@@ -107,6 +106,6 @@ mod tests {
         assert_eq!(count(None, &[]), Err("seed".to_string()));
         assert_eq!(count(Some(at(1)), &[]), Ok(4));
         assert_eq!(count(Some(at(1)), &[(at(1), at(9))]), Ok(8));
-        assert_eq!(count(Some(at(1)), &[(at(1), at(5))]), Err(String::new()));
+        assert_eq!(count(Some(at(1)), &[(at(1), at(5))]), Err("merge link 1".to_string()));
     }
 }

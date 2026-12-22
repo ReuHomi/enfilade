@@ -15,6 +15,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The all-line map of the open space around a seed.
+#[derive(Debug)]
 pub struct AllLines {
     pub(super) plan: Arrangement,
     pub(super) lines: Vec<Line>,
@@ -26,7 +27,7 @@ pub struct AllLines {
 
 /// An axial line: all the points base + t · c with low ≤ t ≤ high, where the line comes from two corners,
 /// at t = 0 and t = 1. Each number is exact.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(super) struct Line {
     pub base: Point,
     pub c: Vector,
@@ -80,8 +81,8 @@ impl AllLines {
     }
 
     /// The number of pieces of wall that were taken away because they had a loose end.
-    pub fn loose_pieces(&self) -> usize {
-        self.plan.loose_pieces
+    pub fn loose_piece_count(&self) -> usize {
+        self.plan.loose_piece_count
     }
 
     /// The map of all lines.

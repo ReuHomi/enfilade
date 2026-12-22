@@ -61,7 +61,7 @@ python3 examples/svg_map.py cells.geojson examples/floor.dxf integration_hh cell
 | Command | Input | One output row for each |
 |---|---|---|
 | `enfilade level LEVEL.json OUT.csv` | a level: tiles and lines, or points and links | point that can be reached from the seed; or each point of the file |
-| `enfilade plan PLAN.dxf GRID X Y OUT.csv` | a plan, a grid spacing, a seed point | grid cell that the seed's space holds |
+| `enfilade plan PLAN.dxf SPACING X Y OUT.csv` | a plan, the spacing of the grid, a seed point | grid cell that the seed's space holds |
 | `enfilade axial PLAN.dxf X Y OUT.csv` | a closed plan, a seed point | line of the all-line map |
 | `enfilade axial-drawn MAP.dxf OUT.csv` | a hand-drawn axial map | line of the drawing |
 | `enfilade EDGES.txt OUT.csv` | the vertex count, then one edge `a b` on each line | vertex |
@@ -78,6 +78,7 @@ python3 examples/svg_map.py cells.geojson examples/floor.dxf integration_hh cell
 | `--geojson OUT` | all but edges | also write the cells or lines with their measures |
 
 A measure that is not defined for a vertex is an empty cell. The exit status is 0 for success, 2 for bad input and 1 for other errors.
+Each message is on the standard error and has one form: `enfilade: error: PLACE: PROBLEM` or `enfilade: note: PLACE: PROBLEM`, and sometimes a line `enfilade: help: ...` after it.
 
 ## Level files
 
@@ -245,7 +246,7 @@ By hand, for a level of 3 × 3 tiles where only the middle one is not open:
 | `Point`, `Point3`, `Segment` | `enfilade-plan` | coordinates as `i64` in nano-units ($10^{-9}$ of a unit) | below $2^{62}$, so each exact test fits in an `i128` |
 | `Blocks`, `Barrier` | `enfilade-plan` | `{ sight: bool, movement: bool }`; a segment with its `Blocks` | |
 | `Grid` | `enfilade-plan` | cell centres at `origin + (i, j) · spacing` | at most 65536 × 65536 cells |
-| `VisibilityMap` | `enfilade-plan` | `points`, the graph `sight`, and the graph `movement()` | vertex `v` of both graphs is `points[v]` |
+| `VisibilityMap` | `enfilade-plan` | `points`, the graph `sight()`, and the graph `movement()` | vertex `v` of both graphs is `points[v]` |
 | `AllLines`, `AxialMap` | `enfilade-plan` | the all-line map; lines and their graph | |
 | `Level` | `enfilade-level` | tiles and lines: barriers, spacing, grid origin, seed | |
 | `LinkedPoints` | `enfilade-level` | points and links: `points`, the graphs `sight` and `movement` | no two points are at the same place |
@@ -265,7 +266,7 @@ use enfilade_level::Level;
 
 let level = Level::from_json(&std::fs::read("examples/level.json")?)?;
 let map = level.map(None, &[])?;                          // from the seed in the file, with no merge links
-let (seen, reached) = (map.sight.analyse(&[]), map.movement().analyse(&[]));
+let (seen, reached) = (map.sight().analyse(&[]), map.movement().analyse(&[]));
 ```
 
 ## Design

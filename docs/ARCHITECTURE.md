@@ -23,18 +23,19 @@ of its own, outside this workspace, and must not need a change here.
 | | `search` | breadth-first search: a queue for sparse graphs, rows of bits for dense ones |
 | | `measures`, `choice` | the measures of `docs/SPEC.md` |
 | | `weighted` | shortest paths with edge lengths, and with costs for turns |
-| | `links` | merge links |
+| | `merge` | merge links |
 | | `parallel` | one result for each number, on several threads, in order |
 | `enfilade-plan` | `geometry`, `exact`, `number` | points, exact tests, fractions, decimal numbers |
 | | `dxf` | walls from a DXF drawing |
-| | `sight` | lines of sight, with a tree of boxes over the walls |
+| | `line_test` | is a straight line free of walls, with a tree of boxes over the walls |
 | | `barrier` | what an obstacle blocks: sight, movement, or both |
-| | `grid`, `vga` | grid, flood fill, visibility graph and permeability graph |
+| | `grid`, `visibility` | grid, flood fill, visibility graph and permeability graph |
 | | `metric`, `angular` | the costs in the plane for the searches of `weighted` |
 | | `axial` | corners and pieces of wall, the all-line map, the fewest-line map, drawn maps |
 | `enfilade-level` | `json` | the level format: each fault is an error with its place |
 | | `tiles` | barriers from the sides of tiles |
 | | `links` | points and links that another program worked out, in 2D or 3D |
+| `enfilade-cli` | `args`, `message`, `table` | the command line, the form of the messages, the output files |
 
 ## Where to extend
 
@@ -46,6 +47,43 @@ of its own, outside this workspace, and must not need a change here.
 | another cost of movement | `EdgeData` with a value for each directed edge; then `shortest_lengths` or `least_turns` |
 | another measure from the depths | `DepthMeasures::from_level_counts`, and a column in `add_measures` of the CLI |
 | another front end | use `VisibilityMap`, `AllLines` and `AxialMap`; the CLI has no analysis code |
+
+## Names
+
+One word has one meaning in the code, the documents and the messages:
+
+| Word | Meaning |
+|---|---|
+| vertex, edge | the parts of a `Graph` |
+| point, link | a place in a space, and "one sees, or can walk to, the other" for two of them; they become vertices and edges |
+| merge link | two points that count as one place. Never "link" alone |
+| cell | a square of the grid; a point is its centre |
+| tile | a square of a level file |
+| wall, barrier | a segment that blocks; a barrier also tells what it blocks: sight, movement, or both |
+| seed | where the fill starts |
+| source | where step depth starts |
+| spacing | the distance between points that are side by side |
+
+- A function that makes a value from something is `from_...`. A test is `is_...`, `has_...`, or a verb (`sees`, `leaves_plan`).
+- The name of a number of things ends with `_count`. `MAX_...` is the greatest value that is allowed; `..._LIMIT` is the least that is not.
+- An error type has the name of what could not be made: `GraphError`, `VisibilityError`, `AxialError`, `DxfError`, `LevelError`.
+- British spelling: `neighbour`, `centre`, `analyse`.
+- The names of the columns in the CSV files are those of the original and do not follow these rules (`node_count`, `ra`, `choice_norm`).
+
+## Messages
+
+All messages go through `message.rs` of the CLI and have one form:
+
+```
+enfilade: error: PLACE: PROBLEM
+enfilade: help: WHAT TO DO
+```
+
+1. `error` stops the program and leaves the output files as they were. `note` does not stop it: the result is right, but the user must know something.
+2. PLACE is a file, an option or a word of the usage, and then the place in it: `level.json: rows[1], tile 0`. Merge links are counted from 1.
+3. PROBLEM is one short clause with no capital letter at the start and no full stop: `must be ...` for a wrong value, `is missing`, `is not ...`. One message is for one cause where the program can tell.
+4. A count comes last (`entities not read, ...: 3`), so the words are right for any number.
+5. `help` is there only if the program knows what would be right. The libraries put it in `LevelError::help`; they do not print.
 
 ## Rules that keep the output the same
 
