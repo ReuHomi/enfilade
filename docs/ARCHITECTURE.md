@@ -52,6 +52,7 @@ After each change, run `cargo test --release` and `python3 tests/run.py`.
 
 ## Not done
 
+- Game levels, and sight apart from movement: see the proposal in [design/LEVELS.md](design/LEVELS.md).
 - An axial map takes a look at each piece of wall for each line that it extends, and compares each pair of lines.
 - `--metric` and `--angular` do not work with `--merge`, as in the original.
 - Arcs are read as straight lines, as in the original.
