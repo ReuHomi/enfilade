@@ -15,7 +15,7 @@ cargo test --release         # the tests of the library
 python3 tests/run.py         # the tests of the program, from input file to output file
 ```
 
-The commands, options and columns are those of the [original](https://github.com/ReuHomi/spacedepth#what-it-does). [docs/SPEC.md](docs/SPEC.md) defines each measure
+Except for the name of the program, the commands, options and columns are those of the [original](https://github.com/ReuHomi/spacedepth#what-it-does). [docs/SPEC.md](docs/SPEC.md) defines each measure
 and gives its source. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) shows the parts of the code and how to extend them.
 
 It uses all processor cores; the result does not depend on their number.

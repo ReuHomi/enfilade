@@ -7,7 +7,7 @@ This document uses ASD-STE100 Simplified Technical English where possible.
 ```
 enfilade-cli          arguments, files, tables (CSV, GeoJSON), messages
       |
-enfilade-plan       from a plan to a graph: 2D, exact integers
+enfilade-plan         from a plan to a graph: 2D, exact integers
       |
 enfilade              graphs and their measures: no geometry, no files
 ```
