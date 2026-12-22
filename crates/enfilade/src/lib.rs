@@ -19,7 +19,7 @@
 //! height 1 with a hole in it is between two floors:
 //!
 //! ```
-//! use spacedepth::Graph;
+//! use enfilade::Graph;
 //!
 //! let points = [[0.0, 0.0, 0.0], [5.0, 0.0, 0.0], [0.0, 0.0, 2.0], [5.0, 0.0, 2.0]];
 //! let sees = |_: &mut (), u: usize, v: usize| {
@@ -31,7 +31,7 @@
 //! let graph = Graph::from_links(points.len(), || (), sees)?;
 //! assert_eq!(graph.depths_from(&[1])?, [Some(1), Some(0), Some(2), Some(3)]);
 //! assert_eq!(graph.analyse(&[])[0].global.mean_depth, Some(4.0 / 3.0));
-//! # Ok::<(), spacedepth::GraphError>(())
+//! # Ok::<(), enfilade::GraphError>(())
 //! ```
 
 mod choice;

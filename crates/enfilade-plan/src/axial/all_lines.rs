@@ -10,7 +10,7 @@ use super::arrangement::{Arrangement, End, Toward};
 use super::{AxialError, AxialMap};
 use crate::exact::{Fraction, Vector};
 use crate::geometry::{Point, Segment};
-use spacedepth::{Graph, parallel_map};
+use enfilade::{Graph, parallel_map};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 

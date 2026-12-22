@@ -1,6 +1,6 @@
 //! The table of results, as CSV and as GeoJSON.
 
-use spacedepth_plan::{Point, Segment, format_nano};
+use enfilade_plan::{Point, Segment, format_nano};
 use std::fmt::Write;
 
 /// Rows of cells. An empty cell means that the measure is not defined (docs/SPEC.md).

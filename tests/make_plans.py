@@ -1,4 +1,4 @@
-"""Writes the test plans in tests/plans. Original work; same licence as spacedepth.
+"""Writes the test plans in tests/plans. Original work; same licence as enfilade.
 Each plan is a small case with a known answer. Run it only to change the plans: the files are committed."""
 import math
 import os

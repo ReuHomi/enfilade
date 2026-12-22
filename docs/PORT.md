@@ -2,8 +2,9 @@
 
 This document uses ASD-STE100 Simplified Technical English where possible.
 
-This program is a port of [spacedepth](https://github.com/ReuHomi/spacedepth) v0.5.1 (commit `c25df83`), which is written in Rattle.
+enfilade is a port of [spacedepth](https://github.com/ReuHomi/spacedepth) v0.5.1 (commit `c25df83`), which is written in Rattle.
 The aim: the same input files give the same output files, the same notes and the same exit status.
+Only the name is different: the program is `enfilade`, and its messages start with `enfilade:`.
 The work had two stages.
 
 ## Stage 1: the same code (commit `357983c`)

@@ -1,7 +1,7 @@
 //! Metric analysis (Turner 2004, pp. 10-14 and 18): lengths in nano-units, as exact integers.
 
 use crate::geometry::{Point, length, squared_length};
-use spacedepth::{EdgeData, Graph, parallel_map, shortest_lengths};
+use enfilade::{EdgeData, Graph, parallel_map, shortest_lengths};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MetricMeasures {

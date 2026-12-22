@@ -7,15 +7,15 @@ This document uses ASD-STE100 Simplified Technical English where possible.
 
 ## 1. Purpose
 
-spacedepth calculates the measures of space syntax on a visibility graph and on an axial map.
+enfilade calculates the measures of space syntax on a visibility graph and on an axial map.
 The measures come from published space syntax papers (section 6).
 The original is written in Rattle, which proves the contracts of its core (section 5). The proofs do not cover this port.
 
-spacedepth is a clean-room implementation:
+enfilade is a clean-room implementation:
 
 - Do not read the source code of depthmapX or other space syntax software.
 - Use only the papers in section 6 to define the measures.
-- Use depthmapX only as a black box. Compare its output files with the output of spacedepth.
+- Use depthmapX only as a black box. Compare its output files with the output of enfilade.
 
 ## 2. Scope
 
@@ -71,7 +71,7 @@ For a vertex `v`:
 | Clustering coefficient `C_i` | `|{e_jk : v_j, v_k ∈ N_i ∧ e_jk ∈ E}| / (k_i (k_i − 1))` | `k_i ≥ 2` | Turner et al. (2001), page 110 (see note 3) |
 
 Note 1. Turner et al. (2001) write `L_i = (1/|V|) Σ_{v_j ∈ V} d_ij`. The sum includes `d_ii = 0`, and the divisor is `|V|`, not `|V| − 1`.
-The paper does not tell what to do when the graph is not connected. spacedepth uses the component of `v`: `|V|` becomes `k`.
+The paper does not tell what to do when the graph is not connected. enfilade uses the component of `v`: `|V|` becomes `k`.
 Thus `L` and `MD` are different: `L = MD (k − 1) / k`. depthmapX shows `MD` as "Visual Mean Depth". It does not show `L`.
 
 Note 2. Teklenburg et al. (1993) say: "low numbers [of RA and RRA] indicate high integration". The use of `1 / RRA` as the
@@ -84,7 +84,7 @@ Coefficient") agrees with this reading on every cell of the gallery plan, at gri
 
 Note 4. Hillier and Hanson (1984) was not read. Turner (2004) describes control in words: "each location is first
 assigned an index of how much it can see, the reciprocal of its connectivity. Then, for each point, these indices are
-summed for all the locations it can see." spacedepth sums in double precision. depthmapX sums in single precision:
+summed for all the locations it can see." enfilade sums in double precision. depthmapX sums in single precision:
 a single-precision sum reproduces its values within 5e-8, and the double sum differs from them by at most 1.2e-6
 (gallery, grid 0.04) and 1.5e-6 (gallery, grid 0.03, 7643 cells).
 
@@ -92,11 +92,11 @@ Note 5. Controllability follows Turner (2004), p. 16: "the ratio of the total nu
 connectivity (i.e., the total number of nodes at radius 1)". As in the connectivity, the node itself is not counted:
 `ctrlb_i = |{u : 1 ≤ d(v_i, u) ≤ 2}| / k_i`. This is the owner's decision (2026-12-20). depthmapX ("Visual
 Controllability") gives a different value: the reciprocal, connectivity divided by the number of nodes within radius 2
-counting the node itself, and on 30 of the 4332 cells of the gallery plan one node fewer in that count. So spacedepth
+counting the node itself, and on 30 of the 4332 cells of the gallery plan one node fewer in that count. So enfilade
 does not agree with depthmapX on this measure, on purpose. The primary source, Turner (2001b), was not read.
 
 Note 6. Turner (2004) lets the user select "a point (or range of points)" and gives each location its number of visual
-steps from the selection. The handbook does not write a formula; spacedepth reads it as the distance to the nearest
+steps from the selection. The handbook does not write a formula; enfilade reads it as the distance to the nearest
 selected point. depthmapX ("Visual Step Depth", mode STEPDEPTH) agrees with this reading on every cell of the gallery
 plan, from three points.
 
@@ -109,7 +109,7 @@ If a condition is not true, the output cell is empty. The program must not divid
 
 ### 4.1 Exact part and float part
 
-`TD`, `k`, `MD`, `L` and `RA` are rational numbers. spacedepth calculates them exactly:
+`TD`, `k`, `MD`, `L` and `RA` are rational numbers. enfilade calculates them exactly:
 
 - `MD = TD / (k − 1)`
 - `L = TD / k`
@@ -123,7 +123,7 @@ For the float layer, Rattle proves only that no value is NaN.
 
 ## 4.2 From a plan to a graph (M3)
 
-The crate `spacedepth_plan` makes the visibility graph from a DXF plan, as Turner (2004, pp. 9–10) describes it:
+The crate `enfilade-plan` makes the visibility graph from a DXF plan, as Turner (2004, pp. 9–10) describes it:
 
 1. **Walls.** The LINE, LWPOLYLINE and POLYLINE (with VERTEX) entities of the ENTITIES section are the walls. Other
    entities are counted and reported, not read. These rules apply to the DXF details:
@@ -144,7 +144,7 @@ The crate `spacedepth_plan` makes the visibility graph from a DXF plan, as Turne
    diagonally", to each cell whose centre the current centre can see (Turner 2004, p. 9). If a wall is between the seed and
    the centre of that cell, the fill starts at the nearest centre that the seed sees among the 8 cells around it; if there is
    none, this is an error. (depthmapX starts at the nearest cell, also behind a wall.) If the fill goes to the edge of the
-   grid, outside the plan, spacedepth reports it.
+   grid, outside the plan, enfilade reports it.
 4. **Graph.** An edge between each two filled cells whose centres see each other: the graph "connect[s] each point
    location to every other point location that it can currently see" (Turner 2004, p. 10).
 5. **Sight.** p sees q if no wall meets the closed segment pq. A wall that only touches the segment, at an end or along
@@ -152,7 +152,7 @@ The crate `spacedepth_plan` makes the visibility graph from a DXF plan, as Turne
 
 6. **Merge links.** Each two linked cells "are considered one point. It takes zero visual (or, indeed, metric) steps to
    go between them. The merge is also purely for global analysis of the graph (including calculating step depths)" and
-   "local measures ignore the VGA merge" (Turner 2004, p. 31). spacedepth merges each group of linked cells into one vertex
+   "local measures ignore the VGA merge" (Turner 2004, p. 31). enfilade merges each group of linked cells into one vertex
    for the global measures and step depth, and uses the graph without merges for connectivity, clustering coefficient,
    control and controllability. A merged group counts once in the node count. The links come as a file of `x1 y1 x2 y2`
    lines, as depthmapX writes them; each point names the cell whose centre is nearest.
@@ -177,14 +177,14 @@ integers in nano-units, printed as exact decimals; each edge length is rounded o
 | `point_first_moment` | the sum of the distances to the visible points |
 | `point_second_moment` | the sum of the squared distances to the visible points (exact, no square root) |
 
-Note 8. The handbook says "the mean" of the distances "to each other location"; spacedepth divides by `k − 1`.
-depthmapX divides the straight-line sum by `k`; with that change, spacedepth agrees with it within 2.3 × 10⁻⁶ on gallery.
+Note 8. The handbook says "the mean" of the distances "to each other location"; enfilade divides by `k − 1`.
+depthmapX divides the straight-line sum by `k`; with that change, enfilade agrees with it within 2.3 × 10⁻⁶ on gallery.
 The handbook calls the moments "isovist moment of inertia ... calculated using the points" and gives the formulas in an
 appendix that the draft does not have; the sums above agree with depthmapX's "Point First Moment" and "Point Second
 Moment" within 10⁻⁷ on every cell of gallery.
 
-Note 9. spacedepth's shortest paths equal an independent Dijkstra in Python within 10⁻⁹. depthmapX's "Metric Mean
-Shortest-Path Distance" is larger by up to 0.4 % on gallery: its paths are not always the shortest. spacedepth follows the
+Note 9. enfilade's shortest paths equal an independent Dijkstra in Python within 10⁻⁹. depthmapX's "Metric Mean
+Shortest-Path Distance" is larger by up to 0.4 % on gallery: its paths are not always the shortest. enfilade follows the
 definition ("the shortest metric path").
 
 ## 4.4 Angular analysis
@@ -193,7 +193,7 @@ Turner (2000, CASA Working Paper 23, section 5) defines the **angular separation
 absolute angle required to traverse from A to B", and the **total angular separation** of a point as
 `T_i = Σ_j A(p_ij)` over "all other points", of which it is "sensible to take the mean". On the visibility graph, a path
 is a chain of lines of sight; a turn from direction a to direction b costs `|b − a|` folded into [0°, 180°], with
-90° = 1 (Turner 2004, p. 26); the first line of sight is free. spacedepth gives two methods:
+90° = 1 (Turner 2004, p. 26); the first line of sight is free. enfilade gives two methods:
 
 | Option | Method | Cost | Result |
 |---|---|---|---|
@@ -213,7 +213,7 @@ depends on which of several shortest paths is taken), and isovist polygon measur
 
 ## 4.5 Axial analysis
 
-`spacedepth_cli axial PLAN_DXF SEED_X SEED_Y OUT_CSV [--radius R] [--geojson OUT]` makes the **all-line map** of the
+`enfilade axial PLAN_DXF SEED_X SEED_Y OUT_CSV [--radius R] [--geojson OUT]` makes the **all-line map** of the
 open space around the seed and analyses it. Turner, Penn and Hillier (2005, section 2.2) state the rule of Penn et al. (1997):
 an axial line joins two intervisible corners "in one of the following ways: (a) both intervisible vertices are convex; or
 (b) one is convex and one is reflex, and the line joining the vertices can be and is extended through open space past the
@@ -221,14 +221,14 @@ reflex vertex; or (c) both are reflex, and the line joining the vertices can be 
 both vertices". The handbook (Turner 2004, p. 23) adds that the user clicks "in open space", and that a preprocessing stage
 "tidies up any loose ends of lines".
 
-spacedepth applies the rule with exact integer geometry:
+enfilade applies the rule with exact integer geometry:
 
 1. **Walls.** Each wall is split at each wall end that lies inside it, and where another wall crosses it. Overlapping pieces
    are kept once. A piece with an end that no other piece touches (a loose end) is taken away, again and again until there is
    none; the number of these pieces is reported.
 2. **Corners and wedges.** At each corner, the walls divide the plane into wedges. A wedge of less than 180° is a convex
    corner of the open space; a line can pass a corner only if all its walls are on one side of the line.
-3. **Corners in the space.** From the seed, spacedepth finds the corners that it sees, then the corners that they see,
+3. **Corners in the space.** From the seed, enfilade finds the corners that it sees, then the corners that they see,
    and so on. A line of sight goes through open space: no wall crosses it or runs along it, and a corner on it has all its
    walls on one side.
 4. **Lines.** For each two intervisible corners: past a corner that the line can pass, the line goes on until a wall stops
@@ -255,23 +255,23 @@ drawn wall gives no line. A line that goes exactly through a rounded corner on i
 
 Note 12. The handbook says that for an open plan "Depthmap puts a margin around the system — a horizontal margin of 25% of the
 original width and vertical margin of 25% of the original height is added". On a small open test plan, depthmapX 0.10.0 made
-lines that do not fit this rule. spacedepth does not guess: a line that no wall stops is an error, so the plan must be closed.
+lines that do not fit this rule. enfilade does not guess: a line that no wall stops is an error, so the plan must be closed.
 
-Hand-drawn axial maps: `spacedepth_cli axial-drawn AXIAL_DXF OUT_CSV [--radius R] [--geojson OUT]` reads each line of the DXF
+Hand-drawn axial maps: `enfilade axial-drawn AXIAL_DXF OUT_CSV [--radius R] [--geojson OUT]` reads each line of the DXF
 as an axial line ("All the lines from visible line layers will be included in the axial map", Turner 2004, p. 21) and
 joins two lines that meet (closed segments, exact on the nano-unit coordinates).
 
 Note 13. On depthmapX's hand-drawn Barnsbury map (`barnsbury_extended1.dxf`, 1100 lines), 2195 of the 2204 connections are
-the same as depthmapX's. The other 9 (5 only in spacedepth, 4 only in depthmapX) are junctions where a line end misses or
+the same as depthmapX's. The other 9 (5 only in enfilade, 4 only in depthmapX) are junctions where a line end misses or
 crosses another line by less than 10⁻⁹ units; the coordinates are near 5 × 10⁵, where a double has a precision of about
 10⁻¹⁰. depthmapX uses no tolerance either: on test lines it joins two lines only if they meet in its floating-point
-arithmetic. spacedepth does not add a tolerance.
+arithmetic. enfilade does not add a tolerance.
 
 **Fewest-line map** (`--fewest`). Turner, Penn and Hillier (2005) reduce the all-line map by **subset elimination**
 (section 3.1): "to each connection set, add the line itself ... Remove any lines whose connections form a subset of or equal
 to the connections for this line, and repeat until no more lines can be removed"; of two lines with equal sets, "we choose to
 remove the shorter line". Section 3.2 then forbids the removal of a line "if it is vital either to surveil the whole space or
-to complete a topological ring". spacedepth applies:
+to complete a topological ring". enfilade applies:
 
 1. **Subset elimination.** The connection set C_x of line x is x and the lines that meet it. Line x goes if C_x ⊆ C_y for a
    line y that is left. The lines are taken in order of length (of their rounded ends), the shortest first, in rounds until a
@@ -284,26 +284,26 @@ to complete a topological ring". spacedepth applies:
 Note 14. This is a literal reading, and it has these limits:
 
 - **No topological-ring condition.** Section 3.2.2 builds "triangular axial partitions" from each point "for each pair of
-  lines (and also axial stubs formed without reflex extensions)", and the text does not define them fully. spacedepth does
+  lines (and also axial stubs formed without reflex extensions)", and the text does not define them fully. enfilade does
   not apply this condition. The paper reports that on Gassin and Barnsbury "the topological-rings condition makes no
   difference to the lines obtained by subset reduction".
-- **Not equal to depthmapX.** On gallery, spacedepth keeps 41 lines. depthmapX 0.10.0 keeps 46 lines in its "Fewest-Line
+- **Not equal to depthmapX.** On gallery, enfilade keeps 41 lines. depthmapX 0.10.0 keeps 46 lines in its "Fewest-Line
   Map (Subsets)", read from its output file, and two of them have connectivity 1; subset elimination alone always removes
   such a line, so depthmapX protects it with a condition that the paper does not state exactly. On turns both keep 2 lines.
 - **Order.** Without conditions, the paper shows that the graph is unique. With the surveillance condition, the order of
-  removal can change the result; spacedepth fixes the order (shortest first).
+  removal can change the result; enfilade fixes the order (shortest first).
 - **Lines, not only the graph.** When two lines have the same set and the same length, which one is kept is arbitrary, as
-  the paper says. spacedepth keeps the one that comes later in its own order.
+  the paper says. enfilade keeps the one that comes later in its own order.
 
 **Choice** (columns `choice`, `choice_norm`). Turner (2007, section 3.3): "Betweenness, or choice as it is called in the space
 syntax community, is calculated by generating shortest paths between all segments within the system ... and divide through
 by the total number of possible journeys (Freeman, 1977)", with `B(x) = Σ_i Σ_j σ(i, x, j) / ((n − 1)(n − 2))`, i ≠ x ≠ j,
 "where σ(i, x, j) = 1 if the shortest path from i to j passes through x and 0 otherwise". On the axial graph a shortest path
-is one with the fewest steps. spacedepth gives `choice` = the double sum (ordered pairs of lines that reach each other) and
+is one with the fewest steps. enfilade gives `choice` = the double sum (ordered pairs of lines that reach each other) and
 `choice_norm` = `choice / ((n − 1)(n − 2))`, with n the number of lines.
 
 Note 15. The formula assumes one shortest path for each pair. For two or more, Turner (2007, footnote 4) suggests to "choose
-one or other of the paths at random, rather than split the flow between them" as an approximation. spacedepth splits the
+one or other of the paths at random, rather than split the flow between them" as an approximation. enfilade splits the
 flow: each of the m shortest paths of a pair adds 1/m to the lines on it. This is Freeman's rule, and the expected value of a
 uniform random choice; it gives one answer for each graph. A test against exact fractions in Python (σ(i, x)·σ(x, j)/σ(i, j)
 for each x on a shortest path) agrees within 10⁻¹⁵ on rooms (97 lines) and on the gallery fewest-line map (41 lines).
@@ -312,7 +312,7 @@ which is the sum of d(i, j) − 1 over the pairs), but where a graph has many eq
 median difference is 31 % on the gallery all-line map and 11 % on the hand-drawn Barnsbury map, with Spearman rank
 correlations 0.96 and 0.99. Freeman (1977) was not read; it is cited through Turner (2007).
 
-Not in spacedepth: radius-limited choice (no source defines which pairs it counts), and the length-weighted choice of
+Not in enfilade: radius-limited choice (no source defines which pairs it counts), and the length-weighted choice of
 Turner (2007), which is a measure of segment maps (M6).
 
 ## 5. Contracts to prove
@@ -346,5 +346,5 @@ Sources that these papers cite, not read directly:
 Status of the formulas:
 
 - All formulas in section 4 are checked against the two primary sources (2026-12-19).
-- The TU/e copy of Teklenburg et al. (1993) does not contain pages 354–355. These pages define the integration score `I` (equation 14), which depthmapX shows as "Visual Integration [Tekl]". Thus `I` is not in spacedepth.
+- The TU/e copy of Teklenburg et al. (1993) does not contain pages 354–355. These pages define the integration score `I` (equation 14), which depthmapX shows as "Visual Integration [Tekl]". Thus `I` is not in enfilade.
 - Test result (2026-12-19): the Python reference (`reference/spacedepth_ref.py` in the original repository) agrees with depthmapX 0.10.0 on `testdata/gallery.dxf` (grid 0.04, no links, 4332 vertices). Node count: equal. Mean depth and Integration [HH]: maximum relative error 7e-8. depthmapX stores these values as 32-bit floats.

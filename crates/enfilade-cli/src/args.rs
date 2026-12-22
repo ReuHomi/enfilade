@@ -1,13 +1,13 @@
 //! The command line.
 
-use spacedepth::TurnSearch;
-use spacedepth_plan::{Point, parse_nano};
+use enfilade::TurnSearch;
+use enfilade_plan::{Point, parse_nano};
 
 pub const USAGE: &str = "\
-usage: spacedepth_cli EDGES OUT_CSV [--sources A,B,...]
-       spacedepth_cli plan PLAN_DXF GRID SEED_X SEED_Y OUT_CSV [--sources A,B,...] [--merge LINKS] [--geojson OUT_GEOJSON] [--metric] [--angular | --angular-exact]
-       spacedepth_cli axial PLAN_DXF SEED_X SEED_Y OUT_CSV [--fewest] [--radius R] [--geojson OUT_GEOJSON]
-       spacedepth_cli axial-drawn AXIAL_DXF OUT_CSV [--radius R] [--geojson OUT_GEOJSON]";
+usage: enfilade EDGES OUT_CSV [--sources A,B,...]
+       enfilade plan PLAN_DXF GRID SEED_X SEED_Y OUT_CSV [--sources A,B,...] [--merge LINKS] [--geojson OUT_GEOJSON] [--metric] [--angular | --angular-exact]
+       enfilade axial PLAN_DXF SEED_X SEED_Y OUT_CSV [--fewest] [--radius R] [--geojson OUT_GEOJSON]
+       enfilade axial-drawn AXIAL_DXF OUT_CSV [--radius R] [--geojson OUT_GEOJSON]";
 
 pub enum Command {
     Edges { input: String, output: String, sources: Option<Vec<usize>> },

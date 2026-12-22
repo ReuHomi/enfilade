@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Regression tests of the command-line tool, from its input files to its output files.
 
-    python3 tests/run.py [PROGRAM]        the default is target/release/spacedepth_cli
+    python3 tests/run.py [PROGRAM]        the default is target/release/enfilade
     python3 tests/run.py PROGRAM --write  writes the expected files again: only for a change on purpose
 
 GOLDEN: the output must be the same, byte for byte, as the file in tests/expected. The Rattle program
@@ -60,7 +60,7 @@ def rows(data):
 
 def main():
     names = [a for a in sys.argv[1:] if not a.startswith("--")]
-    program = os.path.abspath(names[0]) if names else os.path.join(ROOT, "target", "release", "spacedepth_cli")
+    program = os.path.abspath(names[0]) if names else os.path.join(ROOT, "target", "release", "enfilade")
     with tempfile.TemporaryDirectory() as folder:
         def go(*args):
             return run(program, list(args), folder)

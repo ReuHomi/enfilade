@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/spacedepth", "crates/spacedepth_plan", "crates/spacedepth_cli"]
+members = ["crates/enfilade", "crates/enfilade-plan", "crates/enfilade-cli"]
 resolver = "3"
 
 [workspace.package]
@@ -8,12 +8,12 @@ edition = "2024"
 rust-version = "1.88"
 license = "Apache-2.0"
 authors = ["ReuHomi"]
-repository = "https://github.com/ReuHomi/spacedepth-rs"
+repository = "https://github.com/ReuHomi/enfilade"
 publish = false
 
 [workspace.dependencies]
-spacedepth = { path = "crates/spacedepth" }
-spacedepth_plan = { path = "crates/spacedepth_plan" }
+enfilade = { path = "crates/enfilade" }
+enfilade-plan = { path = "crates/enfilade-plan" }
 # Correctly rounded atan2 and log2: the same result on each platform (docs/PORT.md).
 core-math = "1.4.0"
 

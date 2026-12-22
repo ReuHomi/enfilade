@@ -9,7 +9,7 @@
 use super::all_lines::AllLines;
 use super::{AxialError, AxialMap};
 use crate::geometry::squared_length;
-use spacedepth::{Graph, parallel_map};
+use enfilade::{Graph, parallel_map};
 
 impl AllLines {
     /// The fewest-line map.

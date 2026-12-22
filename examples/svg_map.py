@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Draw one measure of a spacedepth GeoJSON as an SVG map, with the walls of the DXF plan.
+"""Draw one measure of an enfilade GeoJSON as an SVG map, with the walls of the DXF plan.
 
 Usage: svg_map.py CELLS_GEOJSON PLAN_DXF MEASURE OUT_SVG [TITLE]
 
-CELLS_GEOJSON comes from `spacedepth_cli plan ... --geojson` (cells) or `spacedepth_cli axial ... --geojson` (lines). MEASURE is a property name, such as
+CELLS_GEOJSON comes from `enfilade plan ... --geojson` (cells) or `enfilade axial ... --geojson` (lines). MEASURE is a property name, such as
 integration_hh. Only LINE and LWPOLYLINE walls are drawn. No package beyond the Python standard library.
 """
 import json

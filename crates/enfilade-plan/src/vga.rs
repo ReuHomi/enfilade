@@ -4,7 +4,7 @@
 use crate::geometry::{Point, Segment};
 use crate::grid::Grid;
 use crate::sight::Sight;
-use spacedepth::Graph;
+use enfilade::Graph;
 use std::fmt;
 
 pub struct VisibilityMap {

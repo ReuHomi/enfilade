@@ -5,24 +5,24 @@ This document uses ASD-STE100 Simplified Technical English where possible.
 ## Parts
 
 ```
-spacedepth_cli        arguments, files, tables (CSV, GeoJSON), messages
+enfilade-cli          arguments, files, tables (CSV, GeoJSON), messages
       |
-spacedepth_plan       from a plan to a graph: 2D, exact integers
+enfilade-plan       from a plan to a graph: 2D, exact integers
       |
-spacedepth            graphs and their measures: no geometry, no files
+enfilade              graphs and their measures: no geometry, no files
 ```
 
 A part uses only the parts below it.
 
 | Crate | Module | Contents |
 |---|---|---|
-| `spacedepth` | `graph` | `Graph` (CSR arrays, checked once), from edges or from a test "is u linked to v" |
+| `enfilade` | `graph` | `Graph` (CSR arrays, checked once), from edges or from a test "is u linked to v" |
 | | `search` | breadth-first search: a queue for sparse graphs, rows of bits for dense ones |
 | | `measures`, `choice` | the measures of `docs/SPEC.md` |
 | | `weighted` | shortest paths with edge lengths, and with costs for turns |
 | | `links` | merge links |
 | | `parallel` | one result for each number, on several threads, in order |
-| `spacedepth_plan` | `geometry`, `exact`, `number` | points, exact tests, fractions, decimal numbers |
+| `enfilade-plan` | `geometry`, `exact`, `number` | points, exact tests, fractions, decimal numbers |
 | | `dxf` | walls from a DXF drawing |
 | | `sight` | lines of sight, with a tree of boxes over the walls |
 | | `grid`, `vga` | grid, flood fill, visibility graph |
@@ -34,7 +34,7 @@ A part uses only the parts below it.
 | To add | Do this |
 |---|---|
 | another file format | make `Segment`s from it, as `dxf` does |
-| another kind of space (3D, a hexagonal grid, rooms and doors) | write the test "does u see v" and call `Graph::from_links`, or list the edges for `Graph::from_edges`. The crate documentation of `spacedepth` has a 3D example, which is also a test |
+| another kind of space (3D, a hexagonal grid, rooms and doors) | write the test "does u see v" and call `Graph::from_links`, or list the edges for `Graph::from_edges`. The crate documentation of `enfilade` has a 3D example, which is also a test |
 | another cost of movement | `EdgeData` with a value for each directed edge; then `shortest_lengths` or `least_turns` |
 | another measure from the depths | `DepthMeasures::from_level_counts`, and a column in `add_measures` of the CLI |
 | another front end | use `VisibilityMap`, `AllLines` and `AxialMap`; the CLI has no analysis code |

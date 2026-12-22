@@ -1,0 +1,19 @@
+[package]
+name = "enfilade-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+enfilade.workspace = true
+enfilade-plan.workspace = true
+
+[[bin]]
+name = "enfilade"
+path = "src/main.rs"
+# The library has the same name; its documentation is the one to make.
+doc = false

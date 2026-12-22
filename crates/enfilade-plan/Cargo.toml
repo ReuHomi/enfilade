@@ -1,5 +1,5 @@
 [package]
-name = "spacedepth_cli"
+name = "enfilade-plan"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,5 +9,5 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-spacedepth.workspace = true
-spacedepth_plan.workspace = true
+core-math.workspace = true
+enfilade.workspace = true

@@ -1,6 +1,6 @@
-"""Writes floor.dxf, the example plan of spacedepth: a 20 m x 12 m floor with a corridor, four rooms above it,
+"""Writes floor.dxf, the example plan of enfilade: a 20 m x 12 m floor with a corridor, four rooms above it,
 a hall and an open room with a central block below. Walls are 0.2 m thick closed rectangles, so that every
-corner is joined (axial analysis needs this). Original work; same licence as spacedepth."""
+corner is joined (axial analysis needs this). Original work; same licence as enfilade."""
 T = 0.2
 rects = []
 def box(x0, y0, x1, y1):

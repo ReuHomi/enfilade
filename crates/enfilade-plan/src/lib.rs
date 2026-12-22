@@ -1,4 +1,4 @@
-//! Space syntax of a plan: from walls to a graph, whose measures the crate `spacedepth` gives.
+//! Space syntax of a plan: from walls to a graph, whose measures the crate `enfilade` gives.
 //!
 //! - [`read_dxf`] reads the walls of a DXF drawing;
 //! - [`VisibilityMap`] is a grid of points that see each other (visibility graph analysis), with
@@ -7,7 +7,7 @@
 //!
 //! Coordinates are integers in nano-units (10^-9 of a drawing unit), so every geometric test is exact.
 //!
-//! To add a file format, make [`Segment`]s from it. To add a kind of map, make a `spacedepth::Graph`
+//! To add a file format, make [`Segment`]s from it. To add a kind of map, make a `enfilade::Graph`
 //! (see `Graph::from_links`).
 
 pub mod angular;

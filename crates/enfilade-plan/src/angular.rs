@@ -1,7 +1,7 @@
 //! Angular analysis (Turner 2000, CASA Working Paper 23, sections 5.1-5.4).
 
 use crate::geometry::Point;
-use spacedepth::{EdgeData, Graph, TurnSearch, least_turns, parallel_map};
+use enfilade::{EdgeData, Graph, TurnSearch, least_turns, parallel_map};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 #[derive(Clone, Copy, Debug, PartialEq)]

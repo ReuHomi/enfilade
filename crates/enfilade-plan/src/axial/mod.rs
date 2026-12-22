@@ -7,7 +7,7 @@ mod fewest;
 pub use all_lines::AllLines;
 
 use crate::geometry::{Segment, meets};
-use spacedepth::Graph;
+use enfilade::Graph;
 use std::fmt;
 
 /// Axial lines and their graph: vertex v is line v, and an edge joins two lines that meet (touching counts).

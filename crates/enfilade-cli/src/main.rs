@@ -9,8 +9,8 @@ mod args;
 mod table;
 
 use args::{AxialArgs, Command, PlanArgs};
-use spacedepth::{Graph, VertexMeasures, choice, merge, normalised_choice};
-use spacedepth_plan::{AllLines, AxialMap, Drawing, Point, VisibilityMap, angular, format_nano, format_scaled, metric, parse_nano, read_dxf};
+use enfilade::{Graph, VertexMeasures, choice, merge, normalised_choice};
+use enfilade_plan::{AllLines, AxialMap, Drawing, Point, VisibilityMap, angular, format_nano, format_scaled, metric, parse_nano, read_dxf};
 use std::fs;
 use std::process::ExitCode;
 use table::{Shape, Table, cell};
@@ -33,7 +33,7 @@ fn main() -> ExitCode {
         Err(Failure::BadInput(message)) => (message, 2),
         Err(Failure::Other(message)) => (message, 1),
     };
-    eprintln!("spacedepth: {message}");
+    eprintln!("enfilade: {message}");
     ExitCode::from(status)
 }
 
@@ -46,7 +46,7 @@ fn run() -> Result<(), Failure> {
 }
 
 fn note(message: &str) {
-    eprintln!("spacedepth: note: {message}");
+    eprintln!("enfilade: note: {message}");
 }
 
 /// The measures of a graph that is given as text: the vertex count n, then a pair a, b of vertices below n
@@ -150,7 +150,7 @@ fn run_axial(args: AxialArgs) -> Result<(), Failure> {
     table.add(["index", "x1", "y1", "x2", "y2", "line_length"], |v| {
         let line = map.lines[v];
         let [x1, y1, x2, y2] = [line.a.x(), line.a.y(), line.b.x(), line.b.y()].map(format_nano);
-        [v.to_string(), x1, y1, x2, y2, format_scaled(spacedepth_plan::length(line.a, line.b) as u128, 9)]
+        [v.to_string(), x1, y1, x2, y2, format_scaled(enfilade_plan::length(line.a, line.b) as u128, 9)]
     });
     add_measures(&mut table, &rows);
     table.add(["choice", "choice_norm"], |v| [choices[v].to_string(), cell(normalised_choice(choices[v], n))]);
@@ -213,8 +213,7 @@ fn add_step_depth(table: &mut Table, depths: Option<Vec<Option<u32>>>) {
 /// Reads the walls of a DXF file, and tells the user what it did not read as it is drawn.
 fn read_drawing(path: &str) -> Result<Drawing, Failure> {
     let bytes = read(path, "cannot read the plan file")?;
-    let drawing =
-        read_dxf(&bytes).map_err(|_| bad_input("the plan is not a whole DXF file that spacedepth can read (LINE, LWPOLYLINE, POLYLINE)"))?;
+    let drawing = read_dxf(&bytes).map_err(|_| bad_input("the plan is not a whole DXF file that enfilade can read (LINE, LWPOLYLINE, POLYLINE)"))?;
     for (count, what) in [
         (drawing.other_entities, "entities that are not lines or polylines were not read"),
         (drawing.sheet_entities, "lines or polylines on a layout sheet (paper space) were not read"),
