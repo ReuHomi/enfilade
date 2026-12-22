@@ -1,6 +1,6 @@
 //! Metric analysis (Turner 2004, pp. 10-14 and 18): lengths in nano-units, as exact integers.
 
-use crate::geometry::{Point, length, squared_length};
+use crate::geometry::{Point, length_of, squared_length};
 use enfilade::{EdgeData, Graph, parallel_map, shortest_lengths};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,21 +22,30 @@ pub struct MetricMeasures {
 /// are the neighbours in `sight`. (For a plan of walls the two are the same graph.) Panics if there is not a point
 /// for each vertex.
 pub fn metric_measures(movement: &Graph, sight: &Graph, points: &[Point]) -> Vec<MetricMeasures> {
-    assert_eq!((movement.vertex_count(), sight.vertex_count()), (points.len(), points.len()));
-    let edges = EdgeData::new(movement, |u, v| Some(length(points[u], points[v]))).expect("each length is given");
+    assert_eq!(movement.vertex_count(), points.len());
+    metric_measures_with(movement, sight, |u, v| squared_length(points[u], points[v]))
+}
+
+/// The same for any kind of point: `squared(u, v)` is the squared distance of two vertices, in nano-units squared.
+/// Panics if the graphs do not have the same number of vertices.
+pub fn metric_measures_with(movement: &Graph, sight: &Graph, squared: impl Fn(usize, usize) -> u128 + Sync) -> Vec<MetricMeasures> {
+    let n = movement.vertex_count();
+    assert_eq!(sight.vertex_count(), n);
+    let length = |u, v| length_of(squared(u, v));
+    let edges = EdgeData::new(movement, |u, v| Some(length(u, v))).expect("each length is given");
     parallel_map(
-        points.len(),
+        n,
         || (),
         |_, v| {
             let paths = shortest_lengths(&edges, v);
-            let reached = || paths.iter().zip(points).filter_map(|(path, p)| path.map(|path| (path, p)));
-            let visible = || sight.neighbours(v).iter().map(|&w| points[w as usize]);
+            let reached = || paths.iter().enumerate().filter_map(|(u, path)| path.map(|path| (path, u)));
+            let visible = || sight.neighbours(v).iter().map(|&w| w as usize);
             MetricMeasures {
                 node_count: reached().count() as u64,
                 total_shortest_path: reached().map(|(path, _)| path as u128).sum(),
-                total_straight_line: reached().map(|(_, &p)| length(points[v], p) as u128).sum(),
-                first_moment: visible().map(|p| length(points[v], p) as u128).sum(),
-                second_moment: visible().map(|p| squared_length(points[v], p)).fold(0, u128::saturating_add),
+                total_straight_line: reached().map(|(_, u)| length(v, u) as u128).sum(),
+                first_moment: visible().map(|u| length(v, u) as u128).sum(),
+                second_moment: visible().map(|u| squared(v, u)).fold(0, u128::saturating_add),
             }
         },
     )

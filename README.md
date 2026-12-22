@@ -10,13 +10,15 @@ In a game level, an obstacle can block sight, movement, or both, and enfilade me
 
 - **From the papers.** Each measure comes from a published paper that was read for this project; [docs/SPEC.md](docs/SPEC.md) gives its source. The few plain
   counts and rules that enfilade adds are [marked as such](#sight-and-movement).
-- **Exact geometry.** Coordinates are integers. No line of sight depends on rounding.
+- **No game engine inside.** Levels come in two plain JSON formats: [tiles and lines](#level-files) in 2D, or [points and links](#points-and-links-any-engine-2d-or-3d) in 2D and 3D,
+  which any engine or script can write.
+- **Exact geometry.** Coordinates are integers. No line of sight that enfilade works out depends on rounding.
 - **The same output each time,** for any number of threads.
 
 This is a port of [spacedepth](https://github.com/ReuHomi/spacedepth), which is written in Rattle with a proved core. For the same plan the output is the
 same ([docs/PORT.md](docs/PORT.md)). **The proofs of the original do not cover this code;** it is checked by tests.
 
-[Quick start](#quick-start) · [Commands](#commands) · [Level files](#level-files) · [The measures](#the-measures) · [Sight and movement](#sight-and-movement) ·
+[Quick start](#quick-start) · [Commands](#commands) · [Level files](#level-files) · [Points and links](#points-and-links-any-engine-2d-or-3d) · [The measures](#the-measures) · [Sight and movement](#sight-and-movement) ·
 [Data types](#data-types) · [Design](#design) · [Limits](#limits) · [한국어](#한국어)
 
 ![What one sees and where one can walk from one point of a level](docs/level_links.svg)
@@ -58,7 +60,7 @@ python3 examples/svg_map.py cells.geojson examples/floor.dxf integration_hh cell
 
 | Command | Input | One output row for each |
 |---|---|---|
-| `enfilade level LEVEL.json OUT.csv` | a level file | point that can be reached from the seed |
+| `enfilade level LEVEL.json OUT.csv` | a level: tiles and lines, or points and links | point that can be reached from the seed; or each point of the file |
 | `enfilade plan PLAN.dxf GRID X Y OUT.csv` | a plan, a grid spacing, a seed point | grid cell that the seed's space holds |
 | `enfilade axial PLAN.dxf X Y OUT.csv` | a closed plan, a seed point | line of the all-line map |
 | `enfilade axial-drawn MAP.dxf OUT.csv` | a hand-drawn axial map | line of the drawing |
@@ -66,10 +68,10 @@ python3 examples/svg_map.py cells.geojson examples/floor.dxf integration_hh cell
 
 | Option | Commands | Meaning |
 |---|---|---|
-| `--seed X Y` | `level` | start here, not at the seed in the file |
+| `--seed X Y` | `level` | start here, not at the seed in the file (not for points and links) |
 | `--sources A,B,...` | `level`, `plan`, edges | add the step depth from the nearest of these vertices (numbers in the column `index`) |
 | `--metric` | `level`, `plan` | add shortest metric paths, straight-line distances and point moments (not with `--merge`) |
-| `--angular`, `--angular-exact` | `level`, `plan` | add the least total turn: a fast approximation, or exactly as defined (slow) (not with `--merge`) |
+| `--angular`, `--angular-exact` | `level`, `plan` | add the least total turn: a fast approximation, or exactly as defined (slow) (2D only, not with `--merge`) |
 | `--merge LINKS.txt` | `level`, `plan` | merge pairs of cells, for example stairs between floors: lines of `x1 y1 x2 y2` |
 | `--fewest` | `axial` | reduce the all-line map to the fewest-line map |
 | `--radius R` | `axial`, `axial-drawn` | the radius of the local columns (default 3) |
@@ -112,6 +114,44 @@ A measure that is not defined for a vertex is an empty cell. The exit status is 
 | `origin` | the corner of the first tile (default `[0, 0]`) |
 
 A level has `rows`, `barriers`, or both. A name that the format does not know is an error with its place; nothing is guessed. Rules: [docs/SPEC.md, section 4.6](docs/SPEC.md).
+
+## Points and links (any engine, 2D or 3D)
+
+The other format gives the points and the links between them. The program that knows the level works them out: a game engine with its own ray casts and
+walkable ground, or a script. enfilade then needs to know nothing of the engine, and stairs, slopes and floors above each other are no special case.
+
+![Integration of a hall with a ramp up to a gallery](docs/two_floors.svg)
+
+*[`examples/two_floors.json`](examples/two_floors.json): a hall, a ramp and a gallery above the hall, drawn apart. Dark = most integrated. The middle of the hall
+and the ramp are the easiest places to see; the foot of the ramp is the easiest to get to; the gallery is far for walking.*
+
+```json
+{
+  "format": "enfilade-links",
+  "version": 1,
+  "points": [[0, 0, 0], [4, 0, 0], [4, 0, 3]],
+  "sight": [[0, 1], [0, 2]],
+  "movement": [[0, 1]]
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `points` | `[x, y]` or `[x, y, z]`, the same for all; z is the height. The first point has the number 0 |
+| `sight` | pairs of points that see each other |
+| `movement` | pairs of points with a **straight way** between them: one can walk from one to the other without a turn |
+
+An exporter needs only two tests, as in [`examples/make_two_floors.py`](examples/make_two_floors.py):
+
+```
+points = places on the walkable ground, at equal distances
+for each pair p, q:
+    if a ray from the eyes at p to the eyes at q hits nothing:  add [p, q] to sight
+    if a straight walk from p to q stays on walkable ground:    add [p, q] to movement
+```
+
+Test **all** pairs, not only points side by side: a step of depth is one line of sight or one straight walk, not one cell. The number of pairs goes up with the square of the
+number of points: 5000 points have 12.5 million pairs. Rules: [docs/SPEC.md, section 4.7](docs/SPEC.md).
 
 ## The measures
 
@@ -202,12 +242,14 @@ By hand, for a level of 3 × 3 tiles where only the middle one is not open:
 |---|---|---|---|
 | `Graph` | `enfilade` | neighbours in compressed sparse rows: `offsets: Vec<usize>`, `targets: Vec<u32>` | each target is a vertex; no edge is repeated or joins a vertex to itself |
 | `VertexMeasures` | `enfilade` | `global` and `within` (`DepthMeasures`), `local` (`LocalMeasures`) | a measure that is not defined is `None`, never NaN |
-| `Point`, `Segment` | `enfilade-plan` | coordinates as `i64` in nano-units ($10^{-9}$ of a unit) | below $2^{62}$, so each exact test fits in an `i128` |
+| `Point`, `Point3`, `Segment` | `enfilade-plan` | coordinates as `i64` in nano-units ($10^{-9}$ of a unit) | below $2^{62}$, so each exact test fits in an `i128` |
 | `Blocks`, `Barrier` | `enfilade-plan` | `{ sight: bool, movement: bool }`; a segment with its `Blocks` | |
 | `Grid` | `enfilade-plan` | cell centres at `origin + (i, j) · spacing` | at most 65536 × 65536 cells |
 | `VisibilityMap` | `enfilade-plan` | `points`, the graph `sight`, and the graph `movement()` | vertex `v` of both graphs is `points[v]` |
 | `AllLines`, `AxialMap` | `enfilade-plan` | the all-line map; lines and their graph | |
-| `Level` | `enfilade-level` | barriers, spacing, grid origin, seed | |
+| `Level` | `enfilade-level` | tiles and lines: barriers, spacing, grid origin, seed | |
+| `LinkedPoints` | `enfilade-level` | points and links: `points`, the graphs `sight` and `movement` | no two points are at the same place |
+| `LevelFile` | `enfilade-level` | one of the two, as the file says | |
 
 ```rust
 use enfilade::Graph;
@@ -233,19 +275,21 @@ let (seen, reached) = (map.sight.analyse(&[]), map.movement().analyse(&[]));
 ```
 enfilade-cli                 arguments, files, tables (CSV, GeoJSON), messages
    |            \
-   |         enfilade-level  level files -> barriers
+   |         enfilade-level  level files -> barriers, or -> graphs
    |            /
 enfilade-plan                barriers or walls -> points and lines -> graphs (2D, exact integers)
    |
 enfilade                     graphs -> measures (no geometry, no files)
 ```
 
-1. **A space becomes a graph, and only then is it measured.** The crate `enfilade` knows nothing of plans. A new kind of space (3D, a hexagonal grid) needs only the
+1. **Engines stay outside.** No crate depends on a game engine, and none will. An exporter for an engine is a program of its own that writes one of the JSON
+   formats; a new engine needs no change here.
+2. **A space becomes a graph, and only then is it measured.** The crate `enfilade` knows nothing of plans. A new kind of space (3D, a hexagonal grid) needs only the
    test "does u see v" for `Graph::from_links`; the crate documentation has a 3D example.
-2. **Exact where it decides, floats only at the end.** Whether a line is blocked is an integer test. Depths and counts are integers. Only the last division and the
+3. **Exact where it decides, floats only at the end.** Whether a line is blocked is an integer test. Depths and counts are integers. Only the last division and the
    logarithm are floats.
-3. **Checked once.** A `Graph` or a `Point` with bad contents cannot be made, so the code that uses it does not check again.
-4. **The output does not depend on the machine's threads.** Floats are added in vertex order; `atan2` and `log2` are correctly rounded (`core-math`).
+4. **Checked once.** A `Graph` or a `Point` with bad contents cannot be made, so the code that uses it does not check again.
+5. **The output does not depend on the machine's threads.** Floats are added in vertex order; `atan2` and `log2` are correctly rounded (`core-math`).
 
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) lists the modules and says where to extend them.
 
@@ -256,10 +300,11 @@ python3 tests/run.py               # the tests of the program, from input file t
 
 ## Limits
 
-- **2D.** A level is one plane. `--merge` can join floors that are drawn side by side.
-- **A place that is seen but can never be reached** (an island in lava) is not a point, so no column counts it.
-- **A character is a point.** It goes through each gap that a point goes through.
-- **Tiled, LDtk, Unity and Unreal Engine** files are not read yet. The plan for them: [docs/design/LEVELS.md](docs/design/LEVELS.md).
+- **enfilade works out sight and movement in 2D only.** For 3D, the program that writes the points and links does, and the result is as good as its tests.
+- **Each link goes both ways.** A drop that one cannot climb again is not possible yet.
+- **A place that is seen but can never be reached** (an island in lava) is not a point of a level of tiles and lines, so no column counts it.
+- **A character is a point** in a level of tiles and lines. It goes through each gap that a point goes through.
+- **There is no exporter for an engine yet,** and Tiled and LDtk files are not read. The plan: [docs/design/LEVELS.md](docs/design/LEVELS.md).
 - **Axial analysis** reads only DXF, and the plan must be closed. Arcs are read as straight lines.
 - **It measures space, not people.** The papers report correlations with how people use buildings and streets, not with how players use levels.
 
@@ -282,13 +327,17 @@ python3 tests/run.py               # the tests of the program, from input file t
 
 마지막 두 열과 시선만 막는 장애물은 논문에 없는, enfilade가 더한 것입니다. 나머지 수식의 출처는 [명세](docs/SPEC.md)에 있습니다.
 
+**게임 엔진에 묶이지 않습니다.** 3D 레벨은 엔진이나 스크립트가 '점과 연결' 파일로 넘깁니다. 점마다 위치와 높이를 적고, 서로 보이는 쌍과 곧장 걸어갈 수 있는 쌍을
+적으면 됩니다. 여러 층과 경사로도 그대로 됩니다. 형식은 [Points and links](#points-and-links-any-engine-2d-or-3d)에 있습니다.
+
 **쓰는 법.** 명령은 [Quick start](#quick-start)에, 레벨 파일 쓰는 법은 [Level files](#level-files)에 있습니다. 글자 하나가 타일 하나이고, `kinds`에서 글자마다 무엇을 막는지
 정합니다.
 
 **알아 둘 점**
 
-- 한 평면(2D)만 다룹니다. 용암 속 섬처럼 아예 갈 수 없는 곳은 계산에 들어가지 않습니다.
-- Tiled, LDtk, 유니티, 언리얼 파일은 아직 읽지 않습니다. 계획은 [설계서](docs/design/LEVELS.md)에 있습니다.
+- 타일과 선으로 된 레벨은 2D만 됩니다. 용암 속 섬처럼 아예 갈 수 없는 곳은 계산에 들어가지 않습니다.
+- 모든 연결은 양방향입니다. 뛰어내리기처럼 한쪽으로만 가는 길은 아직 다루지 않습니다.
+- 엔진용 내보내기 도구는 아직 없고, Tiled와 LDtk 파일도 읽지 않습니다. 계획은 [설계서](docs/design/LEVELS.md)에 있습니다.
 - 플레이어의 행동을 예측하는 도구가 아니라 공간의 구조를 재는 도구입니다.
 
 ## References

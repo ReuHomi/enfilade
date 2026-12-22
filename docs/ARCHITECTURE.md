@@ -7,14 +7,15 @@ This document uses ASD-STE100 Simplified Technical English where possible.
 ```
 enfilade-cli                 arguments, files, tables (CSV, GeoJSON), messages
    |            \
-   |         enfilade-level  from a level file to barriers
+   |         enfilade-level  from a level file to barriers, or to graphs
    |            /
 enfilade-plan                from walls or barriers to a graph: 2D, exact integers
    |
 enfilade                     graphs and their measures: no geometry, no files
 ```
 
-A part uses only the parts below it.
+A part uses only the parts below it. **No part depends on a game engine.** The border is the two JSON formats of `enfilade-level`: an exporter for an engine is a program
+of its own, outside this workspace, and must not need a change here.
 
 | Crate | Module | Contents |
 |---|---|---|
@@ -33,11 +34,13 @@ A part uses only the parts below it.
 | | `axial` | corners and pieces of wall, the all-line map, the fewest-line map, drawn maps |
 | `enfilade-level` | `json` | the level format: each fault is an error with its place |
 | | `tiles` | barriers from the sides of tiles |
+| | `links` | points and links that another program worked out, in 2D or 3D |
 
 ## Where to extend
 
 | To add | Do this |
 |---|---|
+| a game engine | write the format `enfilade-links` (SPEC, section 4.7) or `enfilade-level` (4.6) from it; no change here |
 | another file format | make `Segment`s from it, as `dxf` does, or a `Level`, as `json` does |
 | another kind of space (3D, a hexagonal grid, rooms and doors) | write the test "does u see v" and call `Graph::from_links`, or list the edges for `Graph::from_edges`. The crate documentation of `enfilade` has a 3D example, which is also a test |
 | another cost of movement | `EdgeData` with a value for each directed edge; then `shortest_lengths` or `least_turns` |
@@ -57,7 +60,7 @@ After each change, run `cargo test --release` and `python3 tests/run.py`.
 
 ## Not done
 
-- Levels from Tiled, LDtk and engines, and layers of a DXF plan that block only one of the two: see [design/LEVELS.md](design/LEVELS.md).
+- Links in one direction only, exporters for engines, levels from Tiled and LDtk, and layers of a DXF plan that block only one of the two: see [design/LEVELS.md](design/LEVELS.md).
 - An axial map takes a look at each piece of wall for each line that it extends, and compares each pair of lines.
 - `--metric` and `--angular` do not work with `--merge`, as in the original.
 - Arcs are read as straight lines, as in the original.

@@ -10,8 +10,10 @@ mod table;
 
 use args::{AxialArgs, Command, LevelArgs, MapArgs, PlanArgs};
 use enfilade::{Graph, VertexMeasures, choice, merge, normalised_choice};
-use enfilade_level::Level;
-use enfilade_plan::{AllLines, AxialMap, Drawing, Point, VgaError, VisibilityMap, angular, format_nano, format_scaled, metric, parse_nano, read_dxf};
+use enfilade_level::{Level, LevelFile, LinkedPoints};
+use enfilade_plan::{
+    AllLines, AxialMap, Drawing, Point, VgaError, VisibilityMap, angular, format_nano, format_scaled, metric, parse_nano, read_dxf, squared_length,
+};
 use std::fs;
 use std::process::ExitCode;
 use table::{Shape, Table, cell};
@@ -76,12 +78,47 @@ fn run_edges(input: &str, output: &str, sources: Option<Vec<usize>>) -> Result<(
 fn run_plan(args: &PlanArgs) -> Result<(), Failure> {
     let drawing = read_drawing(&args.input)?;
     let map = VisibilityMap::of_walls(&drawing.walls, args.spacing, args.seed).map_err(bad_input)?;
-    run_map(&map, &args.map, false)
+    measure_map(&map, &args.map, false)
 }
 
 /// Visibility and permeability graph analysis of a game level.
 fn run_level(args: &LevelArgs) -> Result<(), Failure> {
-    let level = Level::from_json(&read(&args.input, "cannot read the level file")?).map_err(bad_input)?;
+    match LevelFile::from_json(&read(&args.input, "cannot read the level file")?).map_err(bad_input)? {
+        LevelFile::Level(level) => run_tiles_and_lines(&level, args),
+        LevelFile::Links(links) => run_links(&links, args),
+    }
+}
+
+/// A level whose graphs were worked out elsewhere.
+fn run_links(level: &LinkedPoints, args: &LevelArgs) -> Result<(), Failure> {
+    if args.seed.is_some() || !args.map.merge.is_empty() {
+        return Err(bad_input("--seed and --merge are not for a file of points and links: it holds the points and all their links"));
+    }
+    if level.has_height && args.map.angular.is_some() {
+        return Err(bad_input("--angular is for points in 2D only: the sources do not define a turn in 3D"));
+    }
+    let points = &level.points;
+    let mut table = Table::new(points.len());
+    table.add(["x", "y"], |v| [format_nano(points[v].ground().x()), format_nano(points[v].ground().y())]);
+    if level.has_height {
+        table.add(["z"], |v| [format_nano(points[v].height())]);
+    }
+    table.add(["index"], |v| [v.to_string()]);
+    let ground: Vec<Point> = points.iter().map(|p| p.ground()).collect();
+    let space = Space {
+        sight: &level.sight,
+        movement: Some(&level.movement),
+        merged: Vec::new(),
+        ground: &ground,
+        paths: &level.movement,
+        squared_length: &|u, v| points[u].squared_length(points[v]),
+        shape: &|v| Shape::Place { point: points[v], has_height: level.has_height },
+    };
+    measure(&space, &args.map, table)
+}
+
+/// A level in 2D, whose graphs are worked out here.
+fn run_tiles_and_lines(level: &Level, args: &LevelArgs) -> Result<(), Failure> {
     let seed = args.seed.or(level.seed).ok_or_else(|| bad_input("the level file has no seed: give one with --seed X Y"))?;
     if level.tile_at(seed).movement {
         return Err(bad_input("the seed is in a tile that blocks movement, or outside the tiles"));
@@ -94,11 +131,11 @@ fn run_level(args: &LevelArgs) -> Result<(), Failure> {
             error.to_string()
         })
     })?;
-    run_map(&map, &args.map, true)
+    measure_map(&map, &args.map, true)
 }
 
 /// Writes the measures of a map. With `both`, there are columns for the movement graph too.
-fn run_map(map: &VisibilityMap, args: &MapArgs, both: bool) -> Result<(), Failure> {
+fn measure_map(map: &VisibilityMap, args: &MapArgs, both: bool) -> Result<(), Failure> {
     if map.leaves_plan() {
         note("the filled space goes out of the plan, through a gap in the walls or from a seed point outside them");
     }
@@ -106,15 +143,44 @@ fn run_map(map: &VisibilityMap, args: &MapArgs, both: bool) -> Result<(), Failur
     for file in &args.merge {
         links.extend(read_links(file, map)?);
     }
+    let mut table = Table::new(map.points.len());
+    table.add(["x", "y", "index"], |v| [format_nano(map.points[v].x()), format_nano(map.points[v].y()), v.to_string()]);
+    let space = Space {
+        sight: &map.sight,
+        movement: both.then_some(map.movement()),
+        merged: links,
+        ground: &map.points,
+        paths: map.movement(),
+        squared_length: &|u, v| squared_length(map.points[u], map.points[v]),
+        shape: &|v| Shape::Square { centre: map.points[v], half: map.grid.spacing() / 2 },
+    };
+    measure(&space, args, table)
+}
+
+/// Graphs with what the measures need to know of their vertices.
+struct Space<'a> {
+    sight: &'a Graph,
+    /// The movement graph, if it has columns of its own.
+    movement: Option<&'a Graph>,
+    /// The graph that the metric and angular paths go along.
+    paths: &'a Graph,
+    /// Pairs of vertices that count as one place.
+    merged: Vec<(usize, usize)>,
+    /// The vertices on the plane, for the turns.
+    ground: &'a [Point],
+    squared_length: &'a (dyn Fn(usize, usize) -> u128 + Sync),
+    shape: &'a dyn Fn(usize) -> Shape,
+}
+
+/// Adds the measures to a table that holds the vertices, and writes it.
+fn measure(space: &Space, args: &MapArgs, mut table: Table) -> Result<(), Failure> {
+    let links = &space.merged;
     if (args.metric || args.angular.is_some()) && !links.is_empty() {
         return Err(bad_input("--metric and --angular with --merge are not supported yet"));
     }
-
-    let mut table = Table::new(map.points.len());
-    table.add(["x", "y", "index"], |v| [format_nano(map.points[v].x()), format_nano(map.points[v].y()), v.to_string()]);
-    let graphs = [("", &map.sight), ("move_", map.movement())];
-    for (prefix, graph) in graphs.into_iter().take(if both { 2 } else { 1 }) {
-        let merged = (!links.is_empty()).then(|| merge(graph, &links)).transpose().map_err(bad_input)?;
+    let graphs = [Some(("", space.sight)), space.movement.map(|graph| ("move_", graph))];
+    for (prefix, graph) in graphs.into_iter().flatten() {
+        let merged = (!links.is_empty()).then(|| merge(graph, links)).transpose().map_err(bad_input)?;
         let depths = args.sources.as_ref().map(|sources| match &merged {
             Some(merged) => merged.depths_from(sources),
             None => graph.depths_from(sources),
@@ -127,14 +193,14 @@ fn run_map(map: &VisibilityMap, args: &MapArgs, both: bool) -> Result<(), Failur
         add_measures(&mut table, prefix, &rows);
         add_step_depth(&mut table, prefix, depths);
     }
-    if both {
-        let (sight, movement) = (&map.sight, map.movement());
+    if let Some(movement) = space.movement {
+        let sight = space.sight;
         table.add(["seen_not_walked", "walked_not_seen"], |v| {
             [sight.neighbours_not_in(movement, v).to_string(), movement.neighbours_not_in(sight, v).to_string()]
         });
     }
     if let Some(search) = args.angular {
-        let rows = angular::angular_measures(map.movement(), &map.points, search);
+        let rows = angular::angular_measures(space.paths, space.ground, search);
         table.add(["angular_node_count", "angular_total_depth", "angular_mean_depth"], |v| {
             let row = rows.as_ref().map(|rows| rows[v]);
             // The depth of a point that reaches no other one is not defined.
@@ -143,7 +209,7 @@ fn run_map(map: &VisibilityMap, args: &MapArgs, both: bool) -> Result<(), Failur
         });
     }
     if args.metric {
-        let rows = metric::metric_measures(map.movement(), &map.sight, &map.points);
+        let rows = metric::metric_measures_with(space.paths, space.sight, space.squared_length);
         let columns = [
             "metric_node_count",
             "metric_mean_shortest_path_distance",
@@ -164,7 +230,7 @@ fn run_map(map: &VisibilityMap, args: &MapArgs, both: bool) -> Result<(), Failur
         });
     }
     if let Some(file) = &args.geojson {
-        write(file, &table.geojson(|v| Shape::Square { centre: map.points[v], half: map.grid.spacing() / 2 }))?;
+        write(file, &table.geojson(space.shape))?;
     }
     write(&args.output, &table.csv())
 }

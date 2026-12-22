@@ -25,7 +25,7 @@ mod vga;
 pub use axial::{AllLines, AxialError, AxialMap};
 pub use barrier::{Barrier, Blocks};
 pub use dxf::{Drawing, DxfError, read_dxf};
-pub use geometry::{LIMIT, Point, Segment, length, meets, orient, squared_length};
+pub use geometry::{LIMIT, Point, Point3, Segment, length, meets, orient, squared_length};
 pub use grid::Grid;
 pub use number::{format_nano, format_scaled, parse_nano};
 pub use sight::Sight;

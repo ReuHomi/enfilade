@@ -21,7 +21,7 @@ enfilade is a clean-room implementation:
 
 Included:
 
-1. A visibility graph from a list of edges (section 3), from a DXF plan (section 4.2), or from a game level (section 4.6).
+1. A visibility graph from a list of edges (section 3), from a DXF plan (section 4.2), or from a game level (sections 4.6 and 4.7).
 2. The global, local and radius-limited measures of each vertex, and step depth from a set of vertices (section 4).
 3. Merge links (section 4.2), metric analysis (section 4.3) and angular analysis (section 4.4).
 4. Axial analysis: the all-line map, the fewest-line map, hand-drawn axial maps, and choice (section 4.5).
@@ -341,6 +341,37 @@ Not from a source: barriers that block only sight (at floor level they would blo
 The command was compared with an independent program that uses fractions and tests each side of each tile: 282 random levels, with the same points,
 `node_count`, `total_depth`, `connectivity`, `clustering_coefficient`, `step_depth` and counts in both graphs. 70 of these, with walls only, were also drawn as DXF: all columns of
 `plan` were the same, `--metric` and `--angular` included.
+
+## 4.7 Points and links
+
+A file with the format `enfilade-links` holds the points and the two graphs of section 4.6. Another program worked them out, in 2D or 3D. The command is `enfilade level`; the
+`format` in the file tells which format it is. No part of this format belongs to one game engine.
+
+Rules for the program that writes the file:
+
+1. **Points** are places where one can stand, at equal distances, in the units of the level. z is the height. If the height is y in the engine, write `[x, z, y]`. The
+   measures do not depend on the handedness of the axes.
+2. **Sight.** `[p, q]` is a link if nothing blocks the line from the eyes at p to the eyes at q, with the same eye height at all points. Then sight goes both ways.
+3. **Movement.** `[p, q]` is a link if a straight walk, seen from above, from p to q stays on walkable ground and arrives at q. Test all pairs. If only points side by side are linked, the depth
+   counts cells and not turns, and the measures of the two graphs cannot be compared.
+4. Both tests use the same points.
+
+What enfilade does:
+
+5. The order of the links, a link given twice or in both directions, and a link from a point to itself have no effect. The links are sorted first, because the order of the
+   neighbours has an effect on the last bits of `control`.
+6. All points of the file are in the output, in the same order. A point that others cannot reach has its own component (section 4).
+7. An error with its place: a number of a point that is not there, two points at the same place, points in 2D and 3D in one file, an unknown name.
+8. `--metric` uses the distance in 3D. `--angular` needs points in 2D: the sources define a turn on the plane. `--seed` and `--merge` are errors: the file has all links already.
+
+Sources: Varoudis and Psarra (2014) apply visibility graphs to 3D, with directed edges to places that cannot be reached; this format has only the points that one can stand on and
+links in both directions. That the measures of section 4 apply to such a graph follows from their definitions, which use the graph alone. For `--metric`, the use of the distance in 3D
+is a choice of enfilade: the handbook has plans only.
+
+Test: 364 random levels of section 4.6 were also given as points and links, with the links in random order and partly twice. The CSV files were the same, byte for byte, with
+`--sources`, `--metric` and `--angular`. For 3D there is no other program to compare with; the distances were checked by hand (`tests/run.py`).
+
+Size: 5000 points with 2.9 million links (a file of 33 MB) took 10 s with `--metric` on 4 processor cores.
 
 ## 5. Contracts to prove
 

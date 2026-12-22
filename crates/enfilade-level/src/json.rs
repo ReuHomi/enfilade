@@ -23,9 +23,9 @@ impl fmt::Display for LevelError {
 
 impl std::error::Error for LevelError {}
 
-type Result<T> = std::result::Result<T, LevelError>;
+pub type Result<T> = std::result::Result<T, LevelError>;
 
-fn error<T>(place: impl Into<String>, problem: impl Into<String>) -> Result<T> {
+pub fn error<T>(place: impl Into<String>, problem: impl Into<String>) -> Result<T> {
     Err(LevelError { place: place.into(), problem: problem.into() })
 }
 
@@ -40,7 +40,7 @@ pub fn read(text: &[u8]) -> Result<Level> {
     let known = ["format", "version", "cell_size", "subdivide", "origin", "kinds", "rows", "barriers", "seed"];
     let file = object(&value, "", &known)?;
     if file.get("format").and_then(Value::as_str) != Some("enfilade-level") {
-        return error("format", "must be \"enfilade-level\"");
+        return error("format", "must be \"enfilade-level\" or \"enfilade-links\"");
     }
     if required(file, "", "version")?.as_u64() != Some(1) {
         return error("version", "this program reads version 1");

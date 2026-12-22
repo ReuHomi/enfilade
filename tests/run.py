@@ -6,9 +6,10 @@
 
 GOLDEN: the output must be the same, byte for byte, as the file in tests/expected. The Rattle program
 spacedepth v0.5.1 made these files, built with atan2_nearest and log2_nearest (docs/PORT.md);
-enfilade made level.csv.
+enfilade made level.csv and two_floors.*.
 The other tests check facts that must be true of the output."""
 import csv
+import json
 import os
 import subprocess
 import sys
@@ -36,6 +37,7 @@ GOLDEN = {
     "axial_fewest": ["axial", FLOOR, "10", "6", "OUT", "--fewest", "--radius", "2"],
     "axial_plus": ["axial", plan("plus_outline"), "2", "2.1", "OUT"],
     "axial_drawn": ["axial-drawn", plan("drawn"), "OUT"],
+    "two_floors": ["level", os.path.join(ROOT, "examples", "two_floors.json"), "OUT", "--sources", "0", "--metric", "--geojson", "GEO"],
     "level": ["level", os.path.join(ROOT, "examples", "level.json"), "OUT", "--sources", "0", "--metric", "--angular"],
 }
 
@@ -135,6 +137,25 @@ def main():
         check("level: another seed", go("level", level("in_wall"), "OUT", "--seed", "0.5", "0.5")[0] == 0)
         status, err, table, _ = go("level", level("unknown_kind"), "OUT")
         check("level: an unknown kind", (status, table) == (2, None) and 'rows[1], tile 0: the kind "?" is not in kinds' in err)
+
+        # Points and links. The pool again: all points see each other, and one walks along the sides only.
+        def linked(points, sight, movement, *options):
+            path = os.path.join(folder, "links.json")
+            with open(path, "w") as file:
+                json.dump({"format": "enfilade-links", "version": 1, "points": points, "sight": sight, "movement": movement}, file)
+            return go("level", path, "OUT", *options)
+
+        options = ("--sources", "0", "--metric", "--angular")
+        ring = [(x, y) for y in (0.5, 1.5, 2.5) for x in (0.5, 1.5, 2.5) if (x, y) != (1.5, 1.5)]
+        pairs = [(a, b) for a in range(8) for b in range(8) if a != b]
+        along = [(a, b) for a, b in pairs if any(ring[a][k] == ring[b][k] != 1.5 for k in (0, 1))]
+        tiles = go("level", level("pool"), "OUT", *options)
+        check("links: the same output as from tiles", tiles[0] == 0 and linked(ring, pairs, along, *options) == tiles)
+        first = rows(linked([(0, 0, 0), (3, 4, 12), (3, 4, 0)], [(0, 1)], [(0, 2), (2, 1)], "--metric")[2])[0]
+        check("links: distances in 3D", [float(first[c]) for c in ("point_first_moment", "point_second_moment", "metric_mean_shortest_path_distance",
+              "metric_mean_straight_line_distance")] == [13, 169, 11, 9])
+        check("links: a turn in 3D is not defined", linked([(0, 0, 0)], [], [], "--angular")[::2] == (2, None))
+        check("links: a point that is not there", linked([(0, 0)], [(0, 1)], [])[::2] == (2, None))
 
         # Edge lists.
         check("repeated edges and loops add nothing", go(os.path.join(HERE, "edges_repeated.txt"), "OUT", "--sources", "0,4")[2]

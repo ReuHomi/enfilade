@@ -1,6 +1,6 @@
 # Design: game levels, and sight apart from movement
 
-Status: **steps 1 and 2 of section 6 are done** (2026-12-22); [SPEC.md](../SPEC.md), section 4.6, has the final rules. The other steps are proposals. This document uses ASD-STE100 Simplified Technical English where possible.
+Status: **steps 1 to 3 of section 6 are done** (2026-12-22); [SPEC.md](../SPEC.md), sections 4.6 and 4.7, have the final rules. The other steps are proposals. This document uses ASD-STE100 Simplified Technical English where possible.
 
 ## 1. Aim
 
@@ -8,7 +8,7 @@ Status: **steps 1 and 2 of section 6 are done** (2026-12-22); [SPEC.md](../SPEC.
 2. Let each obstacle block sight, movement, or both.
 3. Input that enfilade reads now gives the same output, byte for byte.
 
-Not in this stage: 3D, plug-ins for engines, one-way links, the width of a character.
+Not in the first two steps: 3D, plug-ins for engines, one-way links, the width of a character.
 
 ## 2. Sources
 
@@ -123,7 +123,7 @@ Conclusions:
 2. Both engines can be **sampled** in one way: for each cell, ask if one can stand there; for each two cells side by side, cast a ray at eye height and one at
    foot height. A ray that is blocked becomes a barrier on the side between the two cells. The walls are then on the lines of the grid: a finer grid is more exact.
 3. A NavMesh is already smaller than the floor by the radius of the agent. If its outline is used for movement, the character width is included.
-4. For 3D, the exporter can cast the ray between all pairs of points itself and write the edges. The edge-list mode reads this today. The number of rays goes up with
+4. For 3D, the exporter tests all pairs of points itself and writes the format `enfilade-links` (step 3). The number of rays goes up with
    the square of the number of points (5000 points: 12.5 million rays).
 
 The exporters are a later stage. Section 4.1 must be stable first. Before that stage, test in each engine: the direction of the axes, triggers, and the speed of the rays.
@@ -148,13 +148,17 @@ What they mean for players is not tested by any source here.
 |---|---|---|
 | 1 (done) | `Blocks`, `Barrier`, two graphs, `Grid` with an origin | all present tests; a barrier that blocks both gives equal graphs |
 | 2 (done) | neutral format, `level` command | small levels with results worked out by hand: a pool (sight only), a curtain (movement only); tiles against the same plan in DXF |
-| 3 | layer options for DXF | the same level as DXF and as tiles gives the same measures |
-| 4 | Tiled, then LDtk | a real level from the owner; the same level in the neutral format |
-| 5 | exporters for the engines | later |
+| 3 (done) | the format `enfilade-links`: points and links in 2D and 3D, worked out by another program ([SPEC.md](../SPEC.md), section 4.7) | the same level as tiles and as links gives the same file |
+| 4 | an exporter for Unity, outside this workspace | the owner runs it; a 2D level is also given as tiles |
+| 5 | Tiled | a real level from the owner; the same level in the neutral format |
+| 6 | an exporter for Unreal Engine, outside this workspace | the owner runs it |
+| later | LDtk; layer options for DXF; links in one direction only | |
+
+Decision of the owner (2026-12-22): 2D and 3D, for more than one engine, and the code base stays free of engines. So step 3 came first, and the exporters are separate programs.
 
 ## 7. Decisions for the owner
 
-1. Which format do the real levels have? Step 4 starts with that one. A sample file is necessary.
+1. Which format do the real levels have? The reader for tile editors starts with that one. A sample file is necessary.
 2. Are doors open or closed? Proposal: a door is a kind like any other, and the level file says what it blocks. To compare both, change one line in `kinds`.
 3. Is low cover open for sight? Proposal: yes (a standing character). For a crouching character, change the kind.
 

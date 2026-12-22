@@ -1,6 +1,6 @@
 //! The table of results, as CSV and as GeoJSON.
 
-use enfilade_plan::{Point, Segment, format_nano};
+use enfilade_plan::{Point, Point3, Segment, format_nano};
 use std::fmt::Write;
 
 /// Rows of cells. An empty cell means that the measure is not defined (docs/SPEC.md).
@@ -18,6 +18,11 @@ pub enum Shape {
         half: i64,
     },
     Line(Segment),
+    /// A point; the height is written in 3D only.
+    Place {
+        point: Point3,
+        has_height: bool,
+    },
 }
 
 /// Makes the cell of a value, or an empty one.
@@ -73,6 +78,10 @@ impl Shape {
                 let (y0, y1) = (centre.y().checked_sub(half)?, centre.y().checked_add(half)?);
                 let ring = [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)].map(|(x, y)| pair(x, y)).join(",");
                 format!("{{\"type\":\"Polygon\",\"coordinates\":[[{ring}]]}}")
+            }
+            Shape::Place { point, has_height } => {
+                let height = if has_height { format!(",{}", format_nano(point.height())) } else { String::new() };
+                format!("{{\"type\":\"Point\",\"coordinates\":[{},{}{height}]}}", format_nano(point.ground().x()), format_nano(point.ground().y()))
             }
             Shape::Line(Segment { a, b }) => {
                 format!("{{\"type\":\"LineString\",\"coordinates\":[{},{}]}}", pair(a.x(), a.y()), pair(b.x(), b.y()))

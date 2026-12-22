@@ -29,6 +29,34 @@ impl Point {
     }
 }
 
+/// A point with a height, in nano-units: a place in 3D.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Point3 {
+    ground: Point,
+    height: i64,
+}
+
+impl Point3 {
+    /// None if the height is LIMIT or more in magnitude.
+    pub fn new(ground: Point, height: i64) -> Option<Point3> {
+        (-LIMIT < height && height < LIMIT).then_some(Point3 { ground, height })
+    }
+
+    pub fn ground(&self) -> Point {
+        self.ground
+    }
+
+    pub fn height(&self) -> i64 {
+        self.height
+    }
+
+    /// The squared distance to another point, exactly. Each of the three squares is below 2^126.
+    pub fn squared_length(&self, other: Point3) -> u128 {
+        let up = (self.height as i128 - other.height as i128).unsigned_abs();
+        squared_length(self.ground, other.ground) + up * up
+    }
+}
+
 /// A wall, or an axial line. Its ends belong to it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Segment {
@@ -107,7 +135,13 @@ pub fn squared_length(p: Point, q: Point) -> u128 {
 
 /// The distance between two points, rounded to the nearest nano-unit.
 pub fn length(p: Point, q: Point) -> u64 {
-    rounded_sqrt(squared_length(p, q)) as u64
+    length_of(squared_length(p, q))
+}
+
+/// The distance whose square is `squared`, rounded to the nearest nano-unit. For a square of two or three
+/// differences of coordinates it is below 2^64.
+pub fn length_of(squared: u128) -> u64 {
+    rounded_sqrt(squared) as u64
 }
 
 /// The square root of n, rounded to the nearest integer. (An integer has no root that ends in ½.)
