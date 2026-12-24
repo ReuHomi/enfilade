@@ -19,7 +19,7 @@ This is a port of [spacedepth](https://github.com/ReuHomi/spacedepth), which is 
 same ([docs/PORT.md](docs/PORT.md)). **The proofs of the original do not cover this code;** it is checked by tests.
 
 [Quick start](#quick-start) · [Commands](#commands) · [Level files](#level-files) · [Points and links](#points-and-links-any-engine-2d-or-3d) · [The measures](#the-measures) · [Sight and movement](#sight-and-movement) ·
-[Data types](#data-types) · [Design](#design) · [Limits](#limits) · [한국어](#한국어)
+[Data types](#data-types) · [Design](#design) · [Limits](#limits) · [한국어](#한국어) ([README.ko.md](README.ko.md))
 
 ![What one sees and where one can walk from one point of a level](docs/level_links.svg)
 
@@ -309,35 +309,32 @@ python3 tests/run.py               # the tests of the program, from input file t
 
 ## 한국어
 
-건물 평면(DXF)과 게임 레벨(JSON)을 읽어 공간의 구조를 재는 공간구문론(space syntax) 분석 도구입니다. 앙필라드(enfilade)는 문들을 일직선으로 놓아 여러 방이
-한눈에 꿰뚫려 보이게 하는 건축 기법입니다. Rattle로 만든 [spacedepth](https://github.com/ReuHomi/spacedepth)를 Rust로 옮기고 게임 레벨 기능을 더했습니다.
-같은 평면에 대한 출력은 원본과 같습니다. 원본의 증명은 이 코드에 적용되지 않으며, 이 코드는 테스트로 확인합니다.
+전체 한국어 문서는 [README.ko.md](README.ko.md)에서 확인할 수 있습니다.
 
-**시선과 이동을 따로 잽니다.** 장애물마다 시선을 막는지, 이동을 막는지 정할 수 있습니다. 연못은 건너편이 보이지만 걸어서 건널 수 없고, 커튼은 지나갈 수 있지만
-너머가 보이지 않습니다. 같은 점들 위에 '보이는 곳' 그래프와 '갈 수 있는 곳' 그래프를 각각 만들어 같은 지표를 계산합니다.
+건물 평면(DXF)과 게임 레벨(JSON)을 읽어 공간 구조를 측정하는 공간구문론(space syntax) 분석 도구입니다. 앙필라드(enfilade)는 여러 방의 문을 일직선으로 배치해 한눈에 꿰뚫어 볼 수 있게 하는 건축 기법입니다. Rattle로 작성된 [spacedepth](https://github.com/ReuHomi/spacedepth)를 Rust로 이식하고 게임 레벨 분석 기능을 추가했습니다. 같은 평면에 대한 출력은 원본과 같습니다. 다만 원본의 증명은 이 코드에 적용되지 않으며, 동작은 테스트로 검증합니다.
+
+**시선과 이동을 따로 측정합니다.** 장애물마다 시선을 막을지, 이동을 막을지 각각 지정할 수 있습니다. 연못은 건너편이 보이지만 걸어서 건널 수 없고, 커튼은 지나갈 수 있지만 너머가 보이지 않습니다. 같은 점들을 기준으로 '보이는 곳' 그래프와 '갈 수 있는 곳' 그래프를 각각 만들어 동일한 지표를 계산합니다.
 
 | 열 | 뜻 |
 |---|---|
 | `integration_hh` | 통합도(시선): 클수록 어디서나 잘 보이는 곳 |
 | `move_integration_hh` | 통합도(이동): 클수록 어디서나 가기 쉬운 곳 |
-| `mean_depth`, `move_mean_depth` | 다른 곳까지 평균 몇 번 꺾어야 보이는지, 갈 수 있는지 |
+| `mean_depth`, `move_mean_depth` | 각각 다른 곳까지 평균 몇 번 꺾어야 보이는지(시선), 갈 수 있는지(이동) |
 | `seen_not_walked` | 보이지만 곧장 걸어갈 수 없는 점의 수 |
 | `walked_not_seen` | 곧장 걸어갈 수 있지만 보이지 않는 점의 수 |
 
-마지막 두 열과 시선만 막는 장애물은 논문에 없는, enfilade가 더한 것입니다. 나머지 수식의 출처는 [명세](docs/SPEC.md)에 있습니다.
+마지막 두 열과 시선만 막는 장애물은 논문에 없는, enfilade에서 자체적으로 추가한 요소입니다. 나머지 수식의 출처는 [명세](docs/SPEC.md)에 있습니다.
 
-**게임 엔진에 묶이지 않습니다.** 3D 레벨은 엔진이나 스크립트가 '점과 연결' 파일로 넘깁니다. 점마다 위치와 높이를 적고, 서로 보이는 쌍과 곧장 걸어갈 수 있는 쌍을
-적으면 됩니다. 여러 층과 경사로도 그대로 됩니다. 형식은 [Points and links](#points-and-links-any-engine-2d-or-3d)에 있습니다.
+**특정 게임 엔진에 종속되지 않습니다.** 3D 레벨은 엔진이나 스크립트가 '점과 연결' 형식의 파일로 넘겨주면 됩니다. 점마다 위치와 높이를 적고, 서로 보이는 쌍과 곧장 걸어갈 수 있는 쌍을 기록하면 됩니다. 여러 층이나 경사로도 별도의 예외 처리 없이 그대로 다룰 수 있습니다. 자세한 형식은 [Points and links](#points-and-links-any-engine-2d-or-3d)에 있습니다.
 
-**쓰는 법.** 명령은 [Quick start](#quick-start)에, 레벨 파일 쓰는 법은 [Level files](#level-files)에 있습니다. 글자 하나가 타일 하나이고, `kinds`에서 글자마다 무엇을 막는지
-정합니다.
+**사용법.** 실행 명령은 [Quick start](#quick-start)에서, 레벨 파일 작성법은 [Level files](#level-files)에서 확인할 수 있습니다. 문자 하나가 타일 하나에 대응하며, `kinds`에서 각 문자가 무엇을 막는지 지정합니다.
 
-**알아 둘 점**
+**알아둘 점**
 
-- 타일과 선으로 된 레벨은 2D만 됩니다. 용암 속 섬처럼 아예 갈 수 없는 곳은 계산에 들어가지 않습니다.
-- 모든 연결은 양방향입니다. 뛰어내리기처럼 한쪽으로만 가는 길은 아직 다루지 않습니다.
-- 엔진용 내보내기 도구는 아직 없고, Tiled와 LDtk 파일도 읽지 않습니다. 계획은 [설계서](docs/design/LEVELS.md)에 있습니다.
-- 플레이어의 행동을 예측하는 도구가 아니라 공간의 구조를 재는 도구입니다.
+- 타일과 선으로 구성된 레벨은 2D만 지원합니다. 용암 속 섬처럼 도달할 수 없는 곳은 계산에서 제외됩니다.
+- 모든 연결은 양방향입니다. 뛰어내리기처럼 한쪽으로만 이동할 수 있는 길은 아직 지원하지 않습니다.
+- 게임 엔진용 내보내기 도구는 아직 없으며, Tiled와 LDtk 파일도 지원하지 않습니다. 관련 계획은 [설계서](docs/design/LEVELS.md)에 있습니다.
+- 플레이어의 행동을 예측하는 도구가 아니라 공간 구조를 측정하는 도구입니다.
 
 ## References
 
